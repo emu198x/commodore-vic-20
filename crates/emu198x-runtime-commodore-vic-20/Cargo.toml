@@ -12,7 +12,7 @@ repository.workspace = true
 [dependencies]
 emu198x-shell = { workspace = true }
 emu198x-mos-vic-i = "0.1.0"
-emu198x-esp-at-modem = { path = "../emu198x-esp-at-modem", version = "0.53.0" }
+emu198x-esp-at-modem = "0.53.0"
 emu198x-common-commodore-vic-20 = { path = "../emu198x-common-commodore-vic-20", version = "0.53.0" }
 emu198x-machine-commodore-vic-20-ntsc = { path = "../emu198x-machine-commodore-vic-20-ntsc", version = "0.53.0" }
 emu198x-machine-commodore-vic-20-pal = { path = "../emu198x-machine-commodore-vic-20-pal", version = "0.53.0" }
@@ -21,7 +21,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-emu198x-test-skip = { path = "../emu198x-test-skip", version = "0.1.0" }
+emu198x-test-skip = "0.1"
 png = { workspace = true }
 sha2 = { workspace = true }
 
