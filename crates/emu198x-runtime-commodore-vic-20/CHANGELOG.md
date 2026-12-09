@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- First release under the `emu198x-runtime-commodore-vic-20` name. Until now the crate was
+  `runtime-commodore-vic-20`, versioned with the Emu198x suite and unpublished.
+
 ### Fixed
 
 - ESP-AT TCP links now emit `CLOSED` on peer loss and repeated 2400-baud

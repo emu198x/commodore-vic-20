@@ -1,8 +1,10 @@
 [package]
-name = "common-commodore-vic-20"
+name = "emu198x-common-commodore-vic-20"
 description = "Commodore VIC-20 (1981) — 6502 + MOS VIC-I (6560/6561) + character/screen RAM"
-version.workspace = true
-publish = false
+# Published, and versioned on its own, since 2026-12-09, when its family
+# moved to its own repository
+# (decisions/workspace-shape.md, § Amendment 2026-11-02).
+version = "0.53.3"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

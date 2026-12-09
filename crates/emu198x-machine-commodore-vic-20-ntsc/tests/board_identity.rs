@@ -1,5 +1,5 @@
 //! Board identity, exact native field cadence and cycle-level external lines.
-use machine_commodore_vic_20_ntsc::{Vic20, Vic20RamExpansion};
+use emu198x_machine_commodore_vic_20_ntsc::{Vic20, Vic20RamExpansion};
 fn machine() -> Vic20 {
     let mut kernal = vec![0xEA; 8192];
     kernal[..3].copy_from_slice(&[0x4C, 0, 0xE0]);

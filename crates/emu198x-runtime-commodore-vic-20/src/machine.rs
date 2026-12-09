@@ -1,9 +1,9 @@
 //! Family dispatch for the statically wired VIC-20 motherboards.
-use common_commodore_vic_20::{
+use emu198x_common_commodore_vic_20::{
     M6502, Vic20Key, Vic20Model, Vic20RamExpansion, Vic20State, Vic6560,
 };
-use machine_commodore_vic_20_ntsc::Vic20 as Ntsc;
-use machine_commodore_vic_20_pal::Vic20 as Pal;
+use emu198x_machine_commodore_vic_20_ntsc::Vic20 as Ntsc;
+use emu198x_machine_commodore_vic_20_pal::Vic20 as Pal;
 use serde::{Deserialize, Serialize};
 /// Concrete boards selected by the family runtime.
 pub enum Vic20Machine {

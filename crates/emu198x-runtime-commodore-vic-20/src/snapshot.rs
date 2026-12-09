@@ -144,7 +144,7 @@ mod tests {
     #[test]
     fn restore_preserves_timer2_load_underflow_and_countdown_in_both_vias() {
         use crate::machine::Vic20Machine as Vic20;
-        use common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
+        use emu198x_common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
         use emu198x_shell::MachineCore;
 
         for (model, machine_model) in [
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn mismatched_envelope_and_board_reject_without_mutating_receiver() {
         use crate::machine::Vic20Machine;
-        use common_commodore_vic_20::Vic20RamExpansion;
+        use emu198x_common_commodore_vic_20::Vic20RamExpansion;
         use emu198x_shell::MachineCore;
         for (source_model, target_model, board) in [
             (Model::Vic20Ntsc, Model::Vic20Pal, crate::Vic20Model::Ntsc),

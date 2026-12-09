@@ -1,9 +1,9 @@
 //! Frozen pre-split v8 states and observations from 3f29610e0.
+use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::{
     AudioPacket, AudioSink, FramePacket, FrameSink, HostIo, MachineCore, MachineError,
     NullTraceSink, StopReason,
 };
-use runtime_commodore_vic_20::{Model, Vic20Runtime};
 use std::path::PathBuf;
 #[derive(Default)]
 struct Audio(Vec<u8>);

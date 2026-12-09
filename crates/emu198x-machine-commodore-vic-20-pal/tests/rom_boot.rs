@@ -4,7 +4,7 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-use machine_commodore_vic_20_pal::{Vic20, Vic20RamExpansion};
+use emu198x_machine_commodore_vic_20_pal::{Vic20, Vic20RamExpansion};
 
 fn rom(env: &str, default_name: &str) -> Option<Vec<u8>> {
     if let Ok(p) = env::var(env) {

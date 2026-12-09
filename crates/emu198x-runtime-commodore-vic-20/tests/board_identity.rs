@@ -1,9 +1,9 @@
 //! Concrete board boundaries must reject a state from the other physical board.
-use common_commodore_vic_20::Vic20State;
+use emu198x_common_commodore_vic_20::Vic20State;
+use emu198x_machine_commodore_vic_20_ntsc::Vic20 as Ntsc;
+use emu198x_machine_commodore_vic_20_pal::Vic20 as Pal;
+use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::MachineCore;
-use machine_commodore_vic_20_ntsc::Vic20 as Ntsc;
-use machine_commodore_vic_20_pal::Vic20 as Pal;
-use runtime_commodore_vic_20::{Model, Vic20Runtime};
 
 type LegacyEnvelope = (u16, u64, String, Option<Vic20State>, Option<Vec<u8>>);
 

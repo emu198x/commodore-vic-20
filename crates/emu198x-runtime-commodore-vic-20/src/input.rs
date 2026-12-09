@@ -9,7 +9,7 @@
 //! path from the joystick directions.
 
 use crate::machine::Vic20Machine as Vic20;
-use common_commodore_vic_20::Vic20Key;
+use emu198x_common_commodore_vic_20::Vic20Key;
 use emu198x_shell::InputEvent;
 
 /// Host-side mirror of the single control-port joystick: four directions plus
@@ -152,7 +152,7 @@ pub(crate) fn knows_key_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use common_commodore_vic_20::Vic20Model;
+    use emu198x_common_commodore_vic_20::Vic20Model;
     use std::borrow::Cow;
 
     fn make_vic20() -> Vic20 {
@@ -162,7 +162,7 @@ mod tests {
             vec![0u8; 0x2000],
             vec![0u8; 0x1000],
             Vic20Model::Ntsc,
-            common_commodore_vic_20::Vic20RamExpansion::NONE,
+            emu198x_common_commodore_vic_20::Vic20RamExpansion::NONE,
         )
     }
 

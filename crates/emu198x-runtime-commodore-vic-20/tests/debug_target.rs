@@ -5,13 +5,13 @@
 //! `~/.emu198x/roms/commodore-vic-20/{kernal,basic,char}.rom`.
 //!
 //! ```text
-//! cargo test -p runtime-commodore-vic-20 --test debug_target -- --ignored
+//! cargo test -p emu198x-runtime-commodore-vic-20 --test debug_target -- --ignored
 //! ```
 
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::MachineCore;
-use runtime_commodore_vic_20::{Model, Vic20Runtime};
 
 fn rom(name: &str) -> Option<Vec<u8>> {
     let home = std::env::var("HOME").ok()?;

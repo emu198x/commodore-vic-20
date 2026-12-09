@@ -6,10 +6,10 @@
 //! the shared `MachineCore` surface, so it needs no firmware and runs on every
 //! push.
 
+use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::{
     HostIo, MachineCore, MachineTime, NullAudioSink, NullFrameSink, NullTraceSink,
 };
-use runtime_commodore_vic_20::{Model, Vic20Runtime};
 
 const MODEL: Model = Model::Vic20Ntsc;
 const WARMUP: u64 = 50_000;

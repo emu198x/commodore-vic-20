@@ -19,7 +19,7 @@
 
 use std::path::PathBuf;
 
-use machine_commodore_vic_20_pal::{Vic20, Vic20RamExpansion};
+use emu198x_machine_commodore_vic_20_pal::{Vic20, Vic20RamExpansion};
 
 /// What `$900F = $2A` renders: screen colour 2 and border colour 2. The
 /// power-on framebuffer is black, so this cannot appear unless the firmware

@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use emu198x_runtime_commodore_vic_20::{
+    Model, Vic20RamExpansion, Vic20Runtime, Vic20SessionQueryProvider,
+};
 use emu198x_shell::{HeadlessSession, MediaImage, MediaKind, MediaSet};
-use runtime_commodore_vic_20::{Model, Vic20RamExpansion, Vic20Runtime, Vic20SessionQueryProvider};
 
 fn rom(name: &str) -> Option<Vec<u8>> {
     let home = std::env::var("HOME").ok()?;

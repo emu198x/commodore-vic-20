@@ -8,7 +8,7 @@ mod queries;
 mod runtime;
 mod snapshot;
 
-pub use common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
+pub use emu198x_common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
 pub use profiles::{
     BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model, profile_for, profiles,
 };

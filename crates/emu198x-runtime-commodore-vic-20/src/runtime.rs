@@ -6,7 +6,7 @@
 //! noise audio and pumps it into the host audio sink.
 
 use crate::machine::Vic20Machine as Vic20;
-use common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
+use emu198x_common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
     MachineError, MachineProfile, MachineTime, MediaKind, MediaSet, PixelFormat, ResetKind,
