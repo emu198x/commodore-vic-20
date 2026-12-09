@@ -1,0 +1,6 @@
+# Carried from emu198x/emu198x's .gitattributes with these paths.
+/test-data/commodore/vic-20/split-v8/*.state binary
+/test-data/commodore/vic-20/split-v8/*.audio binary
+/test-data/commodore/vic-20/split-v8/*.pixels binary
+/test-data/commodore/vic-20/vici-vice-survey/programs/*.prg binary
+/test-data/synthetic-firmware/commodore-vic-20-*.rom binary
