@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0](https://github.com/emu198x/commodore-vic-20/compare/emu198x-runtime-commodore-vic-20-v0.53.4...emu198x-runtime-commodore-vic-20-v0.54.0) - 2026-12-22
+
+### Added
+
+- [**breaking**] recognise ROMs by checksum and move to shell 0.45
+
 ## [0.53.4](https://github.com/emu198x/commodore-vic-20/compare/emu198x-runtime-commodore-vic-20-v0.53.3...emu198x-runtime-commodore-vic-20-v0.53.4) - 2026-12-22
 
 ### Fixed
