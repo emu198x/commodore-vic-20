@@ -1,4 +1,5 @@
-//! Frozen pre-split v8 states and observations from 3f29610e0.
+//! Observations frozen before the board split at 3f29610e0, with states recorded
+//! again for snapshot version 9.
 use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::{
     AudioPacket, AudioSink, FramePacket, FrameSink, HostIo, MachineCore, MachineError,
@@ -26,7 +27,7 @@ impl FrameSink for Frames {
 }
 fn fixture(id: &str, suffix: &str) -> Vec<u8> {
     std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../test-data/commodore/vic-20/split-v8/{id}.{suffix}"
+        "../../test-data/commodore/vic-20/split-v9/{id}.{suffix}"
     )))
     .expect("frozen pre-split observation")
 }
@@ -36,14 +37,14 @@ fn identical(actual: &[u8], expected: &[u8], what: &str) {
     assert!(first.is_none(), "{what} differs at {first:?}");
 }
 #[test]
-fn pre_split_v8_states_replay_identical_cpu_video_audio_and_inputs() {
+fn frozen_states_replay_identical_cpu_video_audio_and_inputs() {
     for model in Model::ALL {
         let id = model.model_id();
         let initial = fixture(id, "state");
         let mut runtime = Vic20Runtime::blank(model);
-        runtime.restore(&initial).expect("v8 restore");
+        runtime.restore(&initial).expect("restore");
         identical(
-            &runtime.snapshot().expect("v8 encode"),
+            &runtime.snapshot().expect("encode"),
             &initial,
             "initial state",
         );
@@ -117,7 +118,7 @@ fn legacy_cartridge_container_survives_restore_and_reset() {
         let mut runtime = Vic20Runtime::blank(model);
         runtime
             .restore(&fixture(model.model_id(), "state"))
-            .expect("v8 restore");
+            .expect("restore");
         for kind in [ResetKind::Soft, ResetKind::Hard] {
             runtime.reset(kind);
             let m = runtime.machine().expect("machine after reset");

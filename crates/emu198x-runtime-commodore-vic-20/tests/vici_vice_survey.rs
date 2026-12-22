@@ -674,6 +674,120 @@ fn dump_a_survey_case() {
     }
 }
 
+/// tlr's `split-tests/timing`: the model, the program and its hash, the address
+/// it sets to 1 when it finishes, and what it measured on two real machines.
+type TimingMeasurement = (
+    &'static str,
+    &'static str,
+    &'static str,
+    u16,
+    [(&'static str, &'static str); 2],
+);
+
+const TIMING_MEASUREMENTS: &[TimingMeasurement] = &[
+    (
+        "pal",
+        "timing.prg",
+        "549618244e27838b7a7a2d996a3f09a4b49b1b4f18ba56449d51b6e326f9f4a1",
+        0x10AE,
+        [
+            (
+                "dump6561e.prg",
+                "393ef771096e5be15dd6652bede9ee3f8187614a6dab1c90baff3f819d83a437",
+            ),
+            (
+                "dump6561-101.prg",
+                "fa855211dc2c8805c9527a33b45b85e85da28efe9a0fe86f7a0fcc23e92a0390",
+            ),
+        ],
+    ),
+    (
+        "ntsc",
+        "timing_ntsc.prg",
+        "fb4bcbf6152516460115316ebabb0ec8132acb2dd4ef1502cbc363e049402e3a",
+        0x10AF,
+        [
+            (
+                "dump6560.prg",
+                "3ff4fb3d149e964ade6412d13840e7f4cb2f87a1934ec8bcf519d0bca93dd27b",
+            ),
+            (
+                "dump6560-101.prg",
+                "382aef40a44e33a0debbeb9279a3faa711b23ce363a4dc881300d63e9d56f54c",
+            ),
+        ],
+    ),
+];
+
+impl Survey {
+    /// The 1,088 bytes the timing program measures: a header, then 256 samples
+    /// each of `$9003`, `$9004`, `$9100` and `$9200`.
+    fn timing_measurement(&self, model: &str, program: &str, hash: &str, done: u16) -> Vec<u8> {
+        let case = Case {
+            id: format!("{model}-timing-measurements"),
+            model: model.into(),
+            memory: "none".into(),
+            program: Some(Program {
+                root: "fixture".into(),
+                path: format!("vice-testprogs/split-tests/timing/{program}"),
+                sha256: hash.into(),
+            }),
+            capture_frame: 1400,
+            reference_sha256: String::new(),
+            keys: None,
+        };
+        let machine = self.machine(&case, |_| {});
+        // The pinned guest increments test_done only after all four sets of
+        // 256 samples. test_result writes the stability guard at $17E8.
+        assert_eq!(machine.peek(done), 1, "{model}: guest did not finish");
+        assert_eq!(machine.peek(0x17E8), 1, "{model}: raster was not stable");
+        (0x17C0..0x1C00).map(|addr| machine.peek(addr)).collect()
+    }
+}
+
+/// The CPU reads `$9100` and `$9200` with no chip answering, at every cycle of
+/// a line, and finds the byte the VIC-I is fetching.
+///
+/// Two of the four machines agree on every byte. The other two read `$20` when
+/// the chip isn't fetching, where ours holds the last byte the CPU fetched.
+/// Nobody has explained that, so it is counted here and not modelled.
+#[test]
+#[ignore = "FIXTURE: needs the VIC-20 VICE survey (EMU198X_VIC20_VICE_SURVEY_DIR) and VIC-20 ROMs (EMU198X_VIC20_ROM_DIR)"]
+fn the_open_bus_matches_four_real_machines() {
+    let Some(survey) = Survey::load() else {
+        return;
+    };
+    for (model, program, program_hash, done, references) in TIMING_MEASUREMENTS {
+        let actual = survey.timing_measurement(model, program, program_hash, *done);
+        for (reference, reference_hash) in references {
+            let path = survey
+                .fixtures
+                .join("vice-testprogs/split-tests/timing/dumps")
+                .join(reference);
+            let dump = read_pinned(&path, reference_hash);
+            // Skip the dump's load address, then the header and raster samples.
+            let differences: Vec<(u8, u8)> = actual[576..]
+                .iter()
+                .copied()
+                .zip(dump[578..].iter().copied())
+                .filter(|(ours, theirs)| ours != theirs)
+                .collect();
+            let unexplained = match *reference {
+                "dump6561-101.prg" => 186,
+                "dump6560.prg" => 168,
+                _ => 0,
+            };
+            assert_eq!(differences.len(), unexplained, "{reference}");
+            assert!(
+                differences
+                    .iter()
+                    .all(|(ours, theirs)| matches!(ours, 0x91 | 0x92) && *theirs == 0x20),
+                "{reference}: a fetched byte differs"
+            );
+        }
+    }
+}
+
 /// Compare measurements, not the final screen: the latter can match even
 /// when every open-bus sample is wrong. Hardware revisions differ, so keep
 /// each original dump separate and report every byte without a pass floor.
@@ -684,59 +798,8 @@ fn survey_timing_measurements() {
     let survey = Survey::load().expect("VIC-20 survey and ROM fixtures must be staged");
     std::fs::create_dir(&out).expect("output directory must be new");
     let mut results = Vec::new();
-    for (model, program, program_hash, done, references) in [
-        (
-            "pal",
-            "timing.prg",
-            "549618244e27838b7a7a2d996a3f09a4b49b1b4f18ba56449d51b6e326f9f4a1",
-            0x10AE,
-            [
-                (
-                    "dump6561e.prg",
-                    "393ef771096e5be15dd6652bede9ee3f8187614a6dab1c90baff3f819d83a437",
-                ),
-                (
-                    "dump6561-101.prg",
-                    "fa855211dc2c8805c9527a33b45b85e85da28efe9a0fe86f7a0fcc23e92a0390",
-                ),
-            ],
-        ),
-        (
-            "ntsc",
-            "timing_ntsc.prg",
-            "fb4bcbf6152516460115316ebabb0ec8132acb2dd4ef1502cbc363e049402e3a",
-            0x10AF,
-            [
-                (
-                    "dump6560.prg",
-                    "3ff4fb3d149e964ade6412d13840e7f4cb2f87a1934ec8bcf519d0bca93dd27b",
-                ),
-                (
-                    "dump6560-101.prg",
-                    "382aef40a44e33a0debbeb9279a3faa711b23ce363a4dc881300d63e9d56f54c",
-                ),
-            ],
-        ),
-    ] {
-        let case = Case {
-            id: format!("{model}-timing-measurements"),
-            model: model.into(),
-            memory: "none".into(),
-            program: Some(Program {
-                root: "fixture".into(),
-                path: format!("vice-testprogs/split-tests/timing/{program}"),
-                sha256: program_hash.into(),
-            }),
-            capture_frame: 1400,
-            reference_sha256: String::new(),
-            keys: None,
-        };
-        let machine = survey.machine(&case, |_| {});
-        // The pinned guest increments test_done only after all four sets of
-        // 256 samples. test_result writes the stability guard at $17E8.
-        assert_eq!(machine.peek(done), 1, "{model}: guest did not finish");
-        assert_eq!(machine.peek(0x17E8), 1, "{model}: raster was not stable");
-        let actual: Vec<u8> = (0x17C0..0x1C00).map(|addr| machine.peek(addr)).collect();
+    for (model, program, program_hash, done, references) in TIMING_MEASUREMENTS {
+        let actual = survey.timing_measurement(model, program, program_hash, *done);
         std::fs::write(out.join(format!("{model}.bin")), &actual).expect("write result");
         for (reference, reference_hash) in references {
             let path = survey

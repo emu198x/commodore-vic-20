@@ -318,6 +318,9 @@ pub struct Vic20State {
     /// DDR on every cycle rather than injected into a register read.
     #[serde(default = "default_high")]
     user_port_pb0_input: bool,
+    /// The last byte the CPU, or whatever it read, drove onto the data bus.
+    /// The bus holds it until something drives it again.
+    cpu_bus: u8,
 }
 
 /// Fixed motherboard wiring, selected by a concrete board crate.
@@ -426,6 +429,7 @@ impl<B: Board> Vic20Core<B> {
                 joy_via1_pa: 0xFF,
                 joy_right_low: false,
                 user_port_pb0_input: true,
+                cpu_bus: 0,
             },
             board: std::marker::PhantomData,
         }
@@ -596,7 +600,7 @@ impl<B: Board> Vic20Core<B> {
                     let mut data = if addr < 0x9100 {
                         self.state.vic.read(reg)
                     } else {
-                        0xFF
+                        self.undriven_via_page(addr)
                     };
                     if addr & 0x10 != 0 {
                         data &= self.state.via1.read(reg);
@@ -608,8 +612,32 @@ impl<B: Board> Vic20Core<B> {
                 }
                 _ => self.mem_read(addr),
             };
+            self.state.cpu_bus = self.state.cpu.data_in;
         } else {
             self.mem_write(self.state.cpu.addr, self.state.cpu.data);
+            self.state.cpu_bus = self.state.cpu.data;
+        }
+    }
+
+    /// What `$9100-$93FF` puts on the CPU's data bus before either VIA
+    /// answers.
+    ///
+    /// A4 selects VIA #1 and A5 selects VIA #2, and an unselected chip
+    /// contributes nothing to the AND, which `$FF` stands for. With neither
+    /// line high nothing answers, and the CPU reads the byte the VIC-I is
+    /// fetching on the video side of the bus buffers, or the last byte left
+    /// on the bus when the chip isn't fetching.
+    ///
+    /// tlr's `split-tests/timing` dumps this from two PAL and two NTSC
+    /// machines, at `$9100` and `$9200` across a whole line. The model
+    /// matches every byte of the 6561E and 6560-101 dumps, and every fetch
+    /// in the other two, which read `$20` when the chip isn't fetching. Why
+    /// they do isn't known.
+    fn undriven_via_page(&self, addr: u16) -> u8 {
+        if addr & 0x30 == 0 {
+            self.state.vic.fetched_byte().unwrap_or(self.state.cpu_bus)
+        } else {
+            0xFF
         }
     }
 
@@ -642,7 +670,7 @@ impl<B: Board> Vic20Core<B> {
                 let mut data = if addr < 0x9100 {
                     self.state.vic.read(reg)
                 } else {
-                    0xFF
+                    self.undriven_via_page(addr)
                 };
                 if addr & 0x10 != 0 {
                     data &= self.state.via1.peek(reg);
