@@ -240,7 +240,7 @@ checksum = "edd0f118536f44f5ccd48bcb8b111bdc3de888b58c74639dfb034a357d0f206d"
 
 [[package]]
 name = "emu198x-common-commodore-vic-20"
-version = "0.53.3"
+version = "0.53.4"
 dependencies = [
  "emu198x-mos-6502",
  "emu198x-mos-via-6522",
@@ -259,14 +259,14 @@ checksum = "35b9981c2711cb4f06fc4243e47c32545fd85b24ee633b0bba5f74f5515fb25e"
 
 [[package]]
 name = "emu198x-machine-commodore-vic-20-ntsc"
-version = "0.53.3"
+version = "0.53.4"
 dependencies = [
  "emu198x-common-commodore-vic-20",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-vic-20-pal"
-version = "0.53.3"
+version = "0.53.4"
 dependencies = [
  "emu198x-common-commodore-vic-20",
 ]
@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-commodore-vic-20"
-version = "0.53.3"
+version = "0.53.4"
 dependencies = [
  "emu198x-common-commodore-vic-20",
  "emu198x-esp-at-modem",
