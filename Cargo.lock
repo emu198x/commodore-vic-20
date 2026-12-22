@@ -300,7 +300,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-commodore-vic-20"
-version = "0.53.4"
+version = "0.54.0"
 dependencies = [
  "emu198x-common-commodore-vic-20",
  "emu198x-esp-at-modem",
