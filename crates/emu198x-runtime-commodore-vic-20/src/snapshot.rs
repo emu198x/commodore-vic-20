@@ -20,7 +20,9 @@ use crate::runtime::Vic20Runtime;
 /// Version 6 adds the VIC-I's frame-latched row count, and version 7 its
 /// line-latched column count (#362).
 /// Version 8 preserves the VIA timer 2 load phase (#1677).
-const SNAPSHOT_VERSION: u16 = 8;
+/// Version 9 adds the VIC-I's character fetches and the byte left on the CPU's
+/// data bus (#1678).
+const SNAPSHOT_VERSION: u16 = 9;
 
 /// Borrowing envelope used during encode — avoids cloning the live machine.
 #[derive(Serialize)]

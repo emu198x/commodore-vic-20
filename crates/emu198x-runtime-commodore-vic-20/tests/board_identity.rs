@@ -13,21 +13,21 @@ fn each_board_accepts_its_legacy_payload_and_rejects_the_other() {
         (
             Model::Vic20Ntsc,
             include_bytes!(
-                "../../../test-data/commodore/vic-20/split-v8/commodore-vic-20-ntsc.state"
+                "../../../test-data/commodore/vic-20/split-v9/commodore-vic-20-ntsc.state"
             )
             .as_slice(),
         ),
         (
             Model::Vic20Pal,
             include_bytes!(
-                "../../../test-data/commodore/vic-20/split-v8/commodore-vic-20-pal.state"
+                "../../../test-data/commodore/vic-20/split-v9/commodore-vic-20-pal.state"
             )
             .as_slice(),
         ),
     ] {
         let (version, _, _, state, cartridge): LegacyEnvelope =
             postcard::from_bytes(bytes).expect("legacy envelope");
-        assert_eq!(version, 8);
+        assert_eq!(version, 9);
         assert_eq!(cartridge.expect("original cart"), vec![0x5A; 8192]);
         let encoded = postcard::to_allocvec(&state.expect("live legacy machine")).expect("state");
         match model {

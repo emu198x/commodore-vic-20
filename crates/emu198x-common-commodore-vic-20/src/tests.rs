@@ -44,11 +44,14 @@ fn check_io_decode_mirrors_and_overlaps_reach_every_selected_chip<B: Board>() {
                 sys.state.via2.write(0x0c, 0xaf);
                 let addr = page * 256 + block * 16 + 12;
                 let group = usize::from(block % 4);
-                assert_eq!(
-                    sys.peek(addr),
-                    reads[usize::from(page != 0x90)][group],
-                    "{model:?} ${addr:04x}"
-                );
+                // With no chip selected, the byte already on the bus stays.
+                sys.state.cpu_bus = 0x5e;
+                let expected = if page != 0x90 && group == 0 {
+                    0x5e
+                } else {
+                    reads[usize::from(page != 0x90)][group]
+                };
+                assert_eq!(sys.peek(addr), expected, "{model:?} ${addr:04x}");
                 sys.poke(addr, 0x55);
                 let [via1, via2] = selected[group];
                 assert_eq!(
@@ -138,11 +141,14 @@ fn check_io_decode_cpu_reads_acknowledge_all_selected_vias_but_peeks_do_not<B: B
                 }
                 assert_eq!(sys.peek(0x1003), 0x5a, "guest did not complete");
                 let group = usize::from(block % 4);
-                assert_eq!(
-                    sys.peek(0x1000),
-                    reads[usize::from(page != 0x90)][group],
-                    "CPU data {model:?} ${addr:04x}"
-                );
+                // With no chip selected, the CPU reads back the last byte it
+                // fetched: the high byte of this address.
+                let expected = if page != 0x90 && group == 0 {
+                    high
+                } else {
+                    reads[usize::from(page != 0x90)][group]
+                };
+                assert_eq!(sys.peek(0x1000), expected, "CPU data {model:?} ${addr:04x}");
                 assert_eq!(
                     [sys.peek(0x1001), sys.peek(0x1002)],
                     flags[group],
