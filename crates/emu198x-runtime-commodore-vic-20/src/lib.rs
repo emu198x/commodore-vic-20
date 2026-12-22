@@ -1,6 +1,7 @@
 //! Commodore VIC-20 family metadata and runtime surface.
 
 mod input;
+mod known_firmware;
 mod machine;
 pub use machine::Vic20Machine;
 mod profiles;

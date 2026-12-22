@@ -415,6 +415,10 @@ impl emu198x_shell::FamilyRuntime for Vic20Runtime {
     fn profile_for(model: Model) -> MachineProfile {
         profile_for(model)
     }
+    fn known_firmware(model: Model) -> &'static [emu198x_shell::KnownFirmware] {
+        crate::known_firmware::known_firmware(model)
+    }
+
     fn rom_convention() -> emu198x_shell::RomConvention {
         emu198x_shell::RomConvention {
             env_var: Some("EMU198X_VIC20_ROM_DIR"),
