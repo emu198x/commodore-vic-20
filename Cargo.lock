@@ -253,9 +253,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-esp-at-modem"
-version = "0.53.3"
+version = "0.53.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35b9981c2711cb4f06fc4243e47c32545fd85b24ee633b0bba5f74f5515fb25e"
+checksum = "c029674898a7bcaede6254a4295e4a026e837493d100c8b254230bbf2f248564"
 
 [[package]]
 name = "emu198x-machine-commodore-vic-20-ntsc"
@@ -336,9 +336,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-test-skip"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dab249cf9157c8a79598245733743d391c39c56b026f008d4f3cdc282dd1756"
+checksum = "8be2a90561f36e0c51a746cab7e29b25480ac84e8e22101cfa9ff7c8474f533f"
 
 [[package]]
 name = "equivalent"
