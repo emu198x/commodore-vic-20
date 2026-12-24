@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.5](https://github.com/emu198x/commodore-vic-20/compare/emu198x-common-commodore-vic-20-v0.53.4...emu198x-common-commodore-vic-20-v0.53.5) - 2026-12-24
+
+### Added
+
+- load and save tapes and disks on the VIC-20
+
 ## [0.53.4](https://github.com/emu198x/commodore-vic-20/compare/emu198x-common-commodore-vic-20-v0.53.3...emu198x-common-commodore-vic-20-v0.53.4) - 2026-12-22
 
 ### Fixed

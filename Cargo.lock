@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-common-commodore-vic-20"
-version = "0.53.4"
+version = "0.53.5"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-iec",
@@ -321,14 +321,14 @@ dependencies = [
 
 [[package]]
 name = "emu198x-machine-commodore-vic-20-ntsc"
-version = "0.53.4"
+version = "0.53.5"
 dependencies = [
  "emu198x-common-commodore-vic-20",
 ]
 
 [[package]]
 name = "emu198x-machine-commodore-vic-20-pal"
-version = "0.53.4"
+version = "0.53.5"
 dependencies = [
  "emu198x-common-commodore-vic-20",
 ]
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "emu198x-runtime-commodore-vic-20"
-version = "0.54.0"
+version = "0.54.1"
 dependencies = [
  "emu198x-commodore-datasette",
  "emu198x-common-commodore-iec",
