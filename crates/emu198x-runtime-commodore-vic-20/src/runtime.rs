@@ -6,26 +6,41 @@
 //! noise audio and pumps it into the host audio sink.
 
 use crate::machine::Vic20Machine as Vic20;
+use emu198x_commodore_datasette::Datasette;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
+use emu198x_machine_commodore_1541::{Drive1541, Drive1541Config};
 use emu198x_shell::{
     AudioPacket, CapabilitySet, ControlCommand, FirmwareSet, FramePacket, HostIo, MachineCore,
-    MachineError, MachineProfile, MachineTime, MediaKind, MediaSet, PixelFormat, ResetKind,
-    RunResult, StopReason,
+    MachineError, MachineProfile, MachineTime, MediaImage, MediaKind, MediaSet,
+    MediaTransportAction, PixelFormat, ResetKind, RunResult, StopReason,
 };
 
 use crate::input::apply_input_event;
 use crate::profiles::{
-    BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model, profile_for,
+    BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, DRIVE_1541_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model,
+    profile_for,
 };
 use crate::snapshot;
 use crate::{BitBangSerial, EspAtModem, EspAtTcpBridge};
 use emu198x_shell::display::Display;
+use format198x_commodore_c64_g64::G64_SIGNATURE;
+use serde::{Deserialize, Serialize};
 
 const KERNAL_SIZE: usize = 8 * 1024;
 const BASIC_SIZE: usize = 8 * 1024;
 const CHAR_SIZE: usize = 4 * 1024;
 const AUDIO_SAMPLE_RATE: u32 = 48_000;
 const PRG_AUTOLOAD_FRAME: u64 = 150;
+/// The 1541's CPU clock.
+const DRIVE_CPU_HZ: u64 = 1_000_000;
+
+/// The disk in drive 8, as it was inserted.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct InsertedDisk {
+    bytes: Vec<u8>,
+    writable: bool,
+}
 
 /// This machine's keyboard for the shared `press_key` / `type_string` tools:
 /// the standard layout, backed by this machine's own key-name resolver so a
@@ -75,6 +90,11 @@ pub struct Vic20Runtime {
     /// Original cartridge container retained so resets rebuild the inserted
     /// ROM before the KERNAL performs its cold-start probe.
     cartridge_image: Option<Vec<u8>>,
+    iec_bus: IecBus,
+    /// The drive on device 8, present when its DOS ROM is.
+    drive8: Option<Drive1541>,
+    drive_rom: Option<Vec<u8>>,
+    disk: Option<InsertedDisk>,
     user_port_serial: Option<BitBangSerial>,
     esp_at_modem: Option<EspAtModem>,
     esp_at_tcp_bridge: Option<EspAtTcpBridge>,
@@ -95,6 +115,10 @@ impl Vic20Runtime {
             controller_cache: crate::input::ControllerCache::default(),
             pending_prg: None,
             cartridge_image: None,
+            iec_bus: IecBus::new(),
+            drive8: None,
+            drive_rom: None,
+            disk: None,
             user_port_serial: None,
             esp_at_modem: None,
             esp_at_tcp_bridge: None,
@@ -143,7 +167,98 @@ impl Vic20Runtime {
                 .ok_or_else(|| MachineError::MissingFirmware {
                     id: CHAR_FIRMWARE_ID.to_owned(),
                 })?;
-        Self::new(model, kernal.to_vec(), basic.to_vec(), char_rom.to_vec())
+        let mut runtime = Self::new(model, kernal.to_vec(), basic.to_vec(), char_rom.to_vec())?;
+        if let Some(dos) = firmware.bytes(DRIVE_1541_FIRMWARE_ID) {
+            runtime.attach_drive_1541(dos.to_vec())?;
+        }
+        Ok(runtime)
+    }
+
+    /// Put a 1541 on the serial bus as device 8, and restart the computer
+    /// with it.
+    ///
+    /// # Errors
+    ///
+    /// Returns `MachineError::InvalidFirmware` if the DOS ROM is not 16 KB.
+    pub fn attach_drive_1541(&mut self, dos_rom: Vec<u8>) -> Result<(), MachineError> {
+        self.disk = self.current_disk();
+        self.drive8 = Some(new_drive(&dos_rom)?);
+        self.drive_rom = Some(dos_rom);
+        self.rebuild_machine();
+        Ok(())
+    }
+
+    /// The drive on device 8.
+    #[must_use]
+    pub fn drive8(&self) -> Option<&Drive1541> {
+        self.drive8.as_ref()
+    }
+
+    /// Whether drive 8 holds a disk.
+    #[must_use]
+    pub fn disk_inserted(&self) -> bool {
+        self.disk.is_some()
+    }
+
+    /// The disk in drive 8 with everything written to it, or `None` when the
+    /// drive is empty.
+    #[must_use]
+    pub fn flush_drive8_image(&self) -> Option<Vec<u8>> {
+        self.drive8.as_ref()?.flush_image()
+    }
+
+    /// The tape recorded by `SAVE` as TAP bytes, or `None` without a writable
+    /// tape.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the recording can't be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.machine
+            .as_ref()
+            .map_or(Ok(None), Vic20::flush_tape_image)
+    }
+
+    /// The disk in the drive as it stands, including what has been written.
+    fn current_disk(&self) -> Option<InsertedDisk> {
+        let mut disk = self.disk.clone()?;
+        if disk.writable
+            && let Some(bytes) = self.flush_drive8_image()
+        {
+            disk.bytes = bytes;
+        }
+        Some(disk)
+    }
+
+    /// Insert `disk` in drive 8.
+    fn insert_disk(&mut self, disk: InsertedDisk) -> Result<(), MachineError> {
+        let drive = self
+            .drive8
+            .as_mut()
+            .ok_or_else(|| MachineError::MissingFirmware {
+                id: DRIVE_1541_FIRMWARE_ID.to_owned(),
+            })?;
+        load_disk(drive, &disk).map_err(|reason| MachineError::InvalidMedia {
+            slot: "drive-8".to_owned(),
+            reason,
+        })?;
+        self.disk = Some(disk);
+        Ok(())
+    }
+
+    pub(crate) fn serial_state(&self) -> (&IecBus, Option<&Drive1541>, Option<&InsertedDisk>) {
+        (&self.iec_bus, self.drive8.as_ref(), self.disk.as_ref())
+    }
+
+    pub(crate) fn set_serial_state(
+        &mut self,
+        bus: IecBus,
+        drive8: Option<Drive1541>,
+        disk: Option<InsertedDisk>,
+    ) {
+        self.iec_bus = bus;
+        self.drive8 = drive8;
+        self.disk = disk;
     }
 
     /// Replace ROMs and rebuild.
@@ -384,6 +499,22 @@ impl Vic20Runtime {
         };
         let machine = machine.cold_boot(self.ram_expansion);
         self.set_machine(Some(machine));
+        self.reset_drive();
+    }
+
+    /// Restart the drive with the computer, as the serial bus's reset line
+    /// does. Its disk stays in.
+    fn reset_drive(&mut self) {
+        let disk = self.current_disk();
+        self.iec_bus = IecBus::new();
+        self.drive8 = self.drive_rom.as_deref().map(|rom| {
+            let mut drive = new_drive(rom).expect("the DOS ROM was accepted when it was fitted");
+            if let Some(disk) = &disk {
+                load_disk(&mut drive, disk).expect("the drive has already held this disk");
+            }
+            drive
+        });
+        self.disk = disk;
     }
 
     fn update_rgba_framebuffer(&mut self) {
@@ -446,6 +577,20 @@ impl emu198x_shell::FamilyRuntime for Vic20Runtime {
             ));
             replacement.load_media(&media)?;
         }
+        if let (Some(old), Some(new)) = (&self.machine, &mut replacement.machine) {
+            *new.datasette_mut() = old.datasette().clone();
+        }
+        // The drive is its own box: changing the computer leaves it connected.
+        if replacement.drive_rom.is_none()
+            && let Some(rom) = &self.drive_rom
+        {
+            replacement.attach_drive_1541(rom.clone())?;
+        }
+        if replacement.drive8.is_some()
+            && let Some(disk) = self.current_disk()
+        {
+            replacement.insert_disk(disk)?;
+        }
         Ok(replacement)
     }
     fn native_frame_ticks(&self) -> u64 {
@@ -453,7 +598,52 @@ impl emu198x_shell::FamilyRuntime for Vic20Runtime {
     }
 }
 
+fn new_drive(dos_rom: &[u8]) -> Result<Drive1541, MachineError> {
+    Drive1541::new(Drive1541Config { dos_rom }).map_err(|err| MachineError::InvalidFirmware {
+        id: DRIVE_1541_FIRMWARE_ID.to_owned(),
+        reason: err.to_string(),
+    })
+}
+
+/// Load a D64 or G64 image.
+fn load_disk(drive: &mut Drive1541, disk: &InsertedDisk) -> Result<(), String> {
+    if disk.bytes.starts_with(G64_SIGNATURE) {
+        drive.load_g64_bytes_writable(&disk.bytes, disk.writable)
+    } else {
+        drive.load_d64_bytes_writable(&disk.bytes, disk.writable)
+    }
+    .map_err(|err| err.to_string())
+}
+
+/// The CPU clock: a quarter of the VIC's pixel clock.
+fn cpu_hz(model: Model) -> u64 {
+    match model {
+        Model::Vic20Ntsc => (emu198x_mos_vic_i::NTSC_PIXEL_CLOCK_HZ / 4.0) as u64,
+        Model::Vic20Pal => (emu198x_mos_vic_i::PAL_PIXEL_CLOCK_HZ / 4.0) as u64,
+    }
+}
+
 impl Vic20Runtime {
+    /// Put a tape in the deck, or a blank one to record on.
+    fn load_tape(&mut self, image: &MediaImage<'_>) -> Result<(), MachineError> {
+        let machine = self
+            .machine
+            .as_mut()
+            .ok_or_else(|| MachineError::MissingFirmware {
+                id: KERNAL_FIRMWARE_ID.to_owned(),
+            })?;
+        if image.writable {
+            machine.insert_blank_writable_tape();
+            return Ok(());
+        }
+        machine
+            .load_tap_bytes(image.bytes)
+            .map_err(|reason| MachineError::InvalidMedia {
+                slot: image.slot.as_ref().to_owned(),
+                reason,
+            })
+    }
+
     fn run_window(
         &mut self,
         target: MachineTime,
@@ -472,15 +662,32 @@ impl Vic20Runtime {
 
         while self.time < target {
             let machine = self.machine.as_mut().expect("machine checked above");
-            let (ticks, completed) = if let Some(bridge) = &mut self.esp_at_tcp_bridge {
-                machine.run_native_frame_with_user_port(&mut |cb2| bridge.tick(cb2))
-            } else if let Some(modem) = &mut self.esp_at_modem {
-                machine.run_native_frame_with_user_port(&mut |cb2| modem.tick(cb2))
-            } else if let Some(serial) = &mut self.user_port_serial {
-                machine.run_native_frame_with_user_port(&mut |cb2| serial.tick(cb2))
-            } else {
-                machine.run_native_frame()
-            };
+            let bridge = &mut self.esp_at_tcp_bridge;
+            let modem = &mut self.esp_at_modem;
+            let serial = &mut self.user_port_serial;
+            let drive = &mut self.drive8;
+            let cpu_hz = cpu_hz(self.model);
+            let (ticks, completed) =
+                machine.run_native_frame_with_bus(&mut self.iec_bus, &mut |cb2, cycles, bus| {
+                    if let Some(drive) = drive {
+                        drive.sync_iec_bus(bus);
+                        // Run the drive through every cycle that ends before
+                        // the computer's next one does.
+                        let ends_by = u128::from(cycles + 1) * u128::from(DRIVE_CPU_HZ);
+                        while u128::from(drive.cycles() + 1) * u128::from(cpu_hz) < ends_by {
+                            drive.tick_with_iec_bus(bus);
+                        }
+                    }
+                    if let Some(bridge) = bridge {
+                        bridge.tick(cb2)
+                    } else if let Some(modem) = modem {
+                        modem.tick(cb2)
+                    } else if let Some(serial) = serial {
+                        serial.tick(cb2)
+                    } else {
+                        true
+                    }
+                });
             // Drain the VIC's audio for the frame just run before releasing the
             // machine borrow for the framebuffer conversion below.
             let audio = machine.take_vic_audio();
@@ -571,7 +778,12 @@ impl MachineCore for Vic20Runtime {
                         })?;
                     self.cartridge_image = Some(image.bytes.to_vec());
                 }
-                MediaKind::Cartridge => {
+                MediaKind::Tape if slot == "tape-1" => self.load_tape(image)?,
+                MediaKind::Disk if slot == "drive-8" => self.insert_disk(InsertedDisk {
+                    bytes: image.bytes.to_vec(),
+                    writable: image.writable,
+                })?,
+                MediaKind::Cartridge | MediaKind::Tape | MediaKind::Disk => {
                     return Err(MachineError::UnknownMediaSlot {
                         slot: slot.to_owned(),
                     });
@@ -599,6 +811,30 @@ impl MachineCore for Vic20Runtime {
         Ok(())
     }
 
+    fn eject_media(&mut self, slot: &str) -> Result<(), MachineError> {
+        match slot {
+            "tape-1" => {
+                if let Some(machine) = &mut self.machine {
+                    *machine.datasette_mut() = Datasette::new();
+                }
+                Ok(())
+            }
+            "drive-8" => {
+                if let Some(drive) = &mut self.drive8 {
+                    drive.eject_disk();
+                }
+                self.disk = None;
+                Ok(())
+            }
+            "cartridge-1" | "program-1" => Err(MachineError::UnsupportedOperation {
+                operation: "eject_media",
+            }),
+            _ => Err(MachineError::UnknownMediaSlot {
+                slot: slot.to_owned(),
+            }),
+        }
+    }
+
     fn run_frame(&mut self, host: &mut HostIo<'_>) -> Result<RunResult, MachineError> {
         self.run_window(MachineTime::new(u64::MAX), true, host)
     }
@@ -619,7 +855,32 @@ impl MachineCore for Vic20Runtime {
         snapshot::decode(self, bytes)
     }
 
+    /// The Datasette's PLAY and STOP keys.
     fn command(&mut self, command: &ControlCommand) -> Result<(), MachineError> {
+        if let ControlCommand::MediaTransport(command) = command {
+            if command.slot != "tape-1" {
+                return Err(MachineError::UnknownMediaSlot {
+                    slot: command.slot.as_ref().to_owned(),
+                });
+            }
+            let deck = self
+                .machine
+                .as_mut()
+                .ok_or_else(|| MachineError::MissingFirmware {
+                    id: KERNAL_FIRMWARE_ID.to_owned(),
+                })?
+                .datasette_mut();
+            match command.action {
+                MediaTransportAction::Start => deck.play(),
+                MediaTransportAction::Stop => deck.stop(),
+                _ => {
+                    return Err(MachineError::UnsupportedOperation {
+                        operation: "media-transport",
+                    });
+                }
+            }
+            return Ok(());
+        }
         Err(MachineError::UnsupportedOperation {
             operation: command.operation_name(),
         })
@@ -654,7 +915,6 @@ emu198x_shell::impl_6502_debug_primitives!(Vic20Runtime);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use emu198x_shell::MediaImage;
 
     fn load_program(runtime: &mut Vic20Runtime, bytes: &[u8]) -> Result<(), MachineError> {
         let mut media = MediaSet::new();

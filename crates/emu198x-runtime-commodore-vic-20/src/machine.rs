@@ -1,4 +1,6 @@
 //! Family dispatch for the statically wired VIC-20 motherboards.
+use emu198x_commodore_datasette::Datasette;
+use emu198x_common_commodore_iec::IecBus;
 use emu198x_common_commodore_vic_20::{
     M6502, Vic20Key, Vic20Model, Vic20RamExpansion, Vic20State, Vic6560,
 };
@@ -77,6 +79,37 @@ impl Vic20Machine {
         F: FnMut(bool) -> bool,
     {
         dispatch!(self,m=>m.run_native_frame_with_user_port(exchange))
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn run_native_frame_with_bus<F>(
+        &mut self,
+        bus: &mut IecBus,
+        peripherals: &mut F,
+    ) -> (u64, bool)
+    where
+        F: FnMut(bool, u64, &mut IecBus) -> bool,
+    {
+        dispatch!(self,m=>m.run_native_frame_with_bus(bus, peripherals))
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        dispatch!(self,m=>m.load_tap_bytes(bytes))
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn insert_blank_writable_tape(&mut self) {
+        dispatch!(self,m=>m.insert_blank_writable_tape())
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        dispatch!(self,m=>m.flush_tape_image())
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn datasette(&self) -> &Datasette {
+        dispatch!(self,m=>m.datasette())
+    }
+    /// Forward this operation to the active concrete board.
+    pub fn datasette_mut(&mut self) -> &mut Datasette {
+        dispatch!(self,m=>m.datasette_mut())
     }
     /// Forward this operation to the active concrete board.
     pub fn expansion(&self) -> Vic20RamExpansion {

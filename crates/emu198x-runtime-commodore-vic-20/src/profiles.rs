@@ -83,6 +83,10 @@ impl Model {
                 .with_env_var("EMU198X_VIC20_BASIC"),
             FirmwareSource::required(CHAR_FIRMWARE_ID, &["chargen.rom"])
                 .with_env_var("EMU198X_VIC20_CHAR"),
+            FirmwareSource::optional(
+                DRIVE_1541_FIRMWARE_ID,
+                &["1541.rom", "dos1541.rom", "c1541.rom"],
+            ),
         ]
     }
 
@@ -116,6 +120,8 @@ impl Model {
 pub const KERNAL_FIRMWARE_ID: &str = "commodore-vic-20-kernal";
 pub const BASIC_FIRMWARE_ID: &str = "commodore-vic-20-basic";
 pub const CHAR_FIRMWARE_ID: &str = "commodore-vic-20-char";
+/// The disk drive's DOS. Without it no drive is on the serial bus.
+pub const DRIVE_1541_FIRMWARE_ID: &str = "commodore-1541-dos-rom";
 
 #[must_use]
 pub fn profiles() -> Vec<MachineProfile> {
@@ -131,14 +137,29 @@ pub fn profile_for(model: Model) -> MachineProfile {
         family: Family::Other,
         region: model.region(),
         release_year: 1981,
-        summary: "Commodore VIC-20 / VC-20 — 6502 + MOS VIC-I (6560/6561) + 5 KB RAM, KERNAL + BASIC + character ROMs, cassette / cartridge.".into(),
+        summary: "Commodore VIC-20 / VC-20 — 6502 + MOS VIC-I (6560/6561) + 5 KB RAM, KERNAL + BASIC + character ROMs, tape / disk / cartridge.".into(),
         clock: ClockDesc::new("cpu-cycle", ClockRate::from_hz(1_022_727)),
         firmware: vec![
             FirmwareRequirement::new(KERNAL_FIRMWARE_ID, model.kernal_display_name(), false),
             FirmwareRequirement::new(BASIC_FIRMWARE_ID, "VIC-20 BASIC ROM (8 KB)", false),
             FirmwareRequirement::new(CHAR_FIRMWARE_ID, "VIC-20 character ROM (4 KB)", false),
+            FirmwareRequirement::new(DRIVE_1541_FIRMWARE_ID, "1541 DOS ROM (16 KB)", true),
         ],
         media_slots: vec![
+            MediaSlot::new(
+                "tape-1",
+                "Datasette",
+                MediaKind::Tape,
+                false,
+                WritebackPolicy::SidecarOnly,
+            ),
+            MediaSlot::new(
+                "drive-8",
+                "Disk Drive 8",
+                MediaKind::Disk,
+                false,
+                WritebackPolicy::SidecarOnly,
+            ),
             MediaSlot::new(
                 "cartridge-1",
                 "Cartridge Slot",
@@ -159,6 +180,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
             known_capability("variant-switch"),
             known_capability("keyboard-input"),
             known_capability("scripted-input"),
+            known_capability("tape-transport-control"),
         ]),
     }
 }
@@ -168,9 +190,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_declares_three_roms() {
+    fn profile_needs_three_roms_and_takes_the_drive_dos() {
         let p = profile_for(Model::Vic20Ntsc);
-        assert_eq!(p.firmware.len(), 3);
+        let required = p.firmware.iter().filter(|rom| !rom.optional).count();
+        assert_eq!((required, p.firmware.len()), (3, 4));
     }
 
     /// #1536: both models read the one `kernal.rom`, so an NTSC machine booted

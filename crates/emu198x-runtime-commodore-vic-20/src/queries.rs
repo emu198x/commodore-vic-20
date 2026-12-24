@@ -8,12 +8,20 @@ use crate::runtime::Vic20Runtime;
 
 pub(crate) const VIC20_QUERY_PATHS: &[&str] = &[
     "cpu.pc",
+    "drive8.attached",
+    "drive8.disk.inserted",
     "firmware.loaded",
     "machine.frame_count",
     "machine.master_clock",
     "machine.region",
     "ram.expansion",
     "ram.expansion_kb",
+    "tape.loaded",
+    "tape.motor_on",
+    "tape.playing",
+    "tape.pulse_count",
+    "tape.pulse_index",
+    "tape.sense",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,6 +49,14 @@ impl SessionQueryProvider<Vic20Runtime> for Vic20SessionQueryProvider {
             "machine.master_clock" => {
                 json!(machine.machine().map_or(0, Vic20::master_clock))
             }
+            "drive8.attached" => json!(machine.drive8().is_some()),
+            "drive8.disk.inserted" => json!(machine.disk_inserted()),
+            "tape.loaded" => json!(loaded(machine, path)?.datasette().is_loaded()),
+            "tape.motor_on" => json!(loaded(machine, path)?.datasette().motor_on()),
+            "tape.playing" => json!(loaded(machine, path)?.datasette().is_playing()),
+            "tape.pulse_count" => json!(loaded(machine, path)?.datasette().pulse_count()),
+            "tape.pulse_index" => json!(loaded(machine, path)?.datasette().pulse_index()),
+            "tape.sense" => json!(loaded(machine, path)?.datasette().sense_active()),
             "cpu.pc" => json!(loaded(machine, path)?.cpu().regs.pc),
             _ => return Ok(None),
         };
