@@ -7,10 +7,12 @@
 //! envelope for decode.
 
 use crate::machine::Vic20Machine as Vic20;
+use emu198x_common_commodore_iec::IecBus;
+use emu198x_machine_commodore_1541::{Drive1541, Drive1541Snapshot};
 use emu198x_shell::{MachineCore, MachineError, MachineTime};
 use serde::{Deserialize, Serialize};
 
-use crate::runtime::Vic20Runtime;
+use crate::runtime::{InsertedDisk, Vic20Runtime};
 
 /// Version 3 made the framebuffer region-sized. Version 4 retains the original
 /// cartridge container alongside the live mapped machine, so a reset after
@@ -22,7 +24,9 @@ use crate::runtime::Vic20Runtime;
 /// Version 8 preserves the VIA timer 2 load phase (#1677).
 /// Version 9 adds the VIC-I's character fetches and the byte left on the CPU's
 /// data bus (#1678).
-const SNAPSHOT_VERSION: u16 = 9;
+/// Version 10 adds the Datasette, the serial bus, and drive 8 with its disk
+/// (emu198x#364).
+const SNAPSHOT_VERSION: u16 = 10;
 
 /// Borrowing envelope used during encode — avoids cloning the live machine.
 #[derive(Serialize)]
@@ -32,6 +36,9 @@ struct Vic20RuntimeSnapshotRefV2<'a> {
     model_id: &'a str,
     machine: Option<&'a Vic20>,
     cartridge_image: Option<&'a [u8]>,
+    iec_bus: &'a IecBus,
+    drive8: Option<Drive1541Snapshot>,
+    disk: Option<&'a InsertedDisk>,
 }
 
 /// Owning envelope used during decode.
@@ -42,15 +49,22 @@ struct Vic20RuntimeSnapshotV2 {
     model_id: String,
     machine: Option<Vic20>,
     cartridge_image: Option<Vec<u8>>,
+    iec_bus: IecBus,
+    drive8: Option<Drive1541Snapshot>,
+    disk: Option<InsertedDisk>,
 }
 
 pub(crate) fn encode(runtime: &Vic20Runtime) -> Result<Vec<u8>, MachineError> {
+    let (iec_bus, drive8, disk) = runtime.serial_state();
     let snapshot = Vic20RuntimeSnapshotRefV2 {
         version: SNAPSHOT_VERSION,
         time: runtime.time().get(),
         model_id: runtime.model().model_id(),
         machine: runtime.machine(),
         cartridge_image: runtime.cartridge_image(),
+        iec_bus,
+        drive8: drive8.map(Drive1541::snapshot_state),
+        disk,
     };
     postcard::to_allocvec(&snapshot).map_err(|reason| MachineError::InvalidSnapshot {
         reason: format!("encode failed: {reason}"),
@@ -92,15 +106,21 @@ pub(crate) fn decode(runtime: &mut Vic20Runtime, bytes: &[u8]) -> Result<(), Mac
             reason: "snapshot board does not match runtime profile".to_owned(),
         });
     }
+    let drive8 = snapshot
+        .drive8
+        .map(Drive1541::from_snapshot)
+        .transpose()
+        .map_err(|reason| MachineError::InvalidSnapshot { reason })?;
     runtime.set_time(MachineTime::new(snapshot.time));
     runtime.set_cartridge_image(snapshot.cartridge_image);
     runtime.set_machine(snapshot.machine);
+    runtime.set_serial_state(snapshot.iec_bus, drive8, snapshot.disk);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Vic20RuntimeSnapshotRefV2, decode};
+    use super::{IecBus, Vic20RuntimeSnapshotRefV2, decode};
     use crate::profiles::Model;
     use crate::runtime::Vic20Runtime;
     use emu198x_shell::MachineError;
@@ -115,6 +135,9 @@ mod tests {
             model_id: runtime.model().model_id(),
             machine: None,
             cartridge_image: None,
+            iec_bus: &IecBus::new(),
+            drive8: None,
+            disk: None,
         })
         .expect("synthetic envelope should encode");
 
@@ -229,6 +252,9 @@ mod tests {
                     model_id,
                     machine: Some(&machine),
                     cartridge_image: Some(&[0x5A; 8192]),
+                    iec_bus: &IecBus::new(),
+                    drive8: None,
+                    disk: None,
                 })
                 .expect("forged envelope");
                 let error = decode(&mut receiver, &bytes).expect_err("wrong board");

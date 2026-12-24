@@ -580,3 +580,118 @@ fn fixed_boards_reject_a_different_model_or_chip_raster() {
     let bytes = postcard::to_allocvec(&wrong_chip).expect("inconsistent state");
     assert!(postcard::from_bytes::<Vic20Core<TestPal>>(&bytes).is_err());
 }
+
+/// A tape whose pulses are `count` waves of `cycles` each.
+fn tape(system: TapSystem, count: usize, cycles: u32) -> Vec<u8> {
+    let mut deck = Datasette::new();
+    deck.insert_blank_writable_tape(system, TapVideo::Pal);
+    let blank = encode_tap(deck.recorded_tap_image().expect("writable")).expect("blank TAP");
+    let mut bytes = blank[..20].to_vec();
+    bytes[16..20].copy_from_slice(&u32::try_from(count).expect("small").to_le_bytes());
+    bytes.extend(std::iter::repeat_n(
+        u8::try_from(cycles / 8).expect("one-byte pulse"),
+        count,
+    ));
+    bytes
+}
+
+#[test]
+fn the_cassette_port_reaches_the_deck_through_both_vias() {
+    let mut vic = make_vic20();
+    vic.load_tap_bytes(&tape(TapSystem::Vic20, 100, 400))
+        .expect("VIC-20 tape");
+    vic.poke(0x912C, 0xDE); // CA1 interrupts on a falling edge
+    vic.tick_cycle();
+    assert_eq!(vic.peek(0x911F) & 0x40, 0x40, "no key is down");
+
+    vic.datasette_mut().play();
+    vic.tick_cycle();
+    assert_eq!(vic.peek(0x911F) & 0x40, 0, "PLAY pulls the sense line low");
+    assert!(!vic.datasette().motor_on());
+
+    vic.poke(0x911C, 0xFC); // CA2 low: motor on, once it is up to speed
+    let read = (0..100_000).position(|_| {
+        vic.tick_cycle();
+        vic.peek(0x912D) & 0x02 != 0
+    });
+    assert!(read.is_some(), "no pulse reached VIA #2 CA1");
+    assert!(vic.datasette().motor_on());
+
+    vic.poke(0x911C, 0xFE); // CA2 high: motor off
+    for _ in 0..40_000 {
+        vic.tick_cycle();
+    }
+    assert!(!vic.datasette().motor_on());
+}
+
+#[test]
+fn the_cassette_write_line_records_what_pb3_sends() {
+    let mut vic = make_vic20();
+    vic.insert_blank_writable_tape();
+    vic.datasette_mut().play();
+    vic.poke(0x911C, 0xFC);
+    vic.poke(0x9122, 0xFF);
+    for _ in 0..40_000 {
+        vic.tick_cycle();
+    }
+    for _ in 0..10 {
+        for level in [0x08, 0x00] {
+            vic.poke(0x9120, level);
+            for _ in 0..200 {
+                vic.tick_cycle();
+            }
+        }
+    }
+    let tap = vic.flush_tape_image().expect("encodes").expect("writable");
+    let image = parse_tap(&tap).expect("valid TAP");
+    assert_eq!(image.system, TapSystem::Vic20);
+    assert_eq!(tap[20..], [50; 9], "nine 400-cycle waves");
+}
+
+#[test]
+fn tapes_for_other_computers_are_refused() {
+    let mut vic = make_vic20();
+    for system in [TapSystem::Vic20, TapSystem::C64] {
+        vic.load_tap_bytes(&tape(system, 4, 400)).expect("accepted");
+    }
+    let err = vic
+        .load_tap_bytes(&tape(TapSystem::C16, 4, 400))
+        .expect_err("a C16 tape");
+    assert!(err.contains("expected a VIC-20 TAP image"), "{err}");
+}
+
+#[test]
+fn a_reset_leaves_the_tape_in_the_deck() {
+    let mut vic = make_vic20();
+    vic.load_tap_bytes(&tape(TapSystem::Vic20, 100, 400))
+        .expect("VIC-20 tape");
+    vic.datasette_mut().play();
+    let vic = vic.cold_boot(Vic20RamExpansion::NONE);
+    assert!(vic.datasette().is_loaded() && vic.datasette().sense_active());
+}
+
+#[test]
+fn the_serial_lines_run_through_inverting_drivers() {
+    let mut vic = make_vic20();
+    let mut bus = IecBus::new();
+    let step = |vic: &mut Vic20, bus: &mut IecBus| {
+        vic.run_native_frame_with_bus(bus, &mut |_, _, _| true);
+        vic.peek(0x911F) & 0x03
+    };
+    // Undriven pins leave every line high.
+    assert_eq!(step(&mut vic, &mut bus), 0x03);
+    assert_eq!(bus.cpu_bus(), 0xD0);
+    vic.poke(0x9113, 0x80);
+    // PCR bits 1-3 drive CA2 (CLK) and 5-7 drive CB2 (DATA).
+    for (pcr, port, clk_data, lines) in [
+        (0xDE, 0x00, 0x02, 0x90), // CLK low
+        (0xFC, 0x00, 0x01, 0x50), // DATA low
+        (0xDC, 0x80, 0x03, 0xC0), // ATN low
+        (0xDC, 0x00, 0x03, 0xD0), // all released
+    ] {
+        vic.poke(0x912C, pcr);
+        vic.poke(0x911F, port);
+        assert_eq!(step(&mut vic, &mut bus), clk_data, "PCR ${pcr:02X}");
+        assert_eq!(bus.cpu_bus(), lines, "PCR ${pcr:02X} port ${port:02X}");
+    }
+}

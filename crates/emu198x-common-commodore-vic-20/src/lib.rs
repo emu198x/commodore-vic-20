@@ -31,6 +31,20 @@
 //! IRQ that drives the KERNAL keyboard/jiffy handler). The keyboard
 //! matrix hangs off VIA #2: port B drives the columns, port A reads the
 //! rows.
+//!
+//! The Datasette and the serial bus hang off both VIAs. The KERNAL's tape
+//! and serial routines and the *VIC-20 Programmer's Reference Guide*
+//! (Commodore, 1982) agree on the lines:
+//!
+//! | Line | Pin |
+//! |---|---|
+//! | Cassette motor, low to run | VIA #1 CA2 |
+//! | Cassette sense, low with a key down | VIA #1 PA6 |
+//! | Cassette read, falling edge | VIA #2 CA1 |
+//! | Cassette write | VIA #2 PB3 |
+//! | Serial ATN out, high to assert | VIA #1 PA7 |
+//! | Serial CLK in and DATA in | VIA #1 PA0 and PA1 |
+//! | Serial CLK out and DATA out, high to assert | VIA #2 CA2 and CB2 |
 
 pub mod input;
 mod keyboard;
@@ -39,8 +53,11 @@ pub use emu198x_mos_vic_i::{Vic6560, framebuffer_height, framebuffer_width};
 pub use input::Vic20Key;
 pub use keyboard::KeyboardState;
 
+use emu198x_commodore_datasette::Datasette;
+use emu198x_common_commodore_iec::IecBus;
 pub use emu198x_mos_6502::M6502;
 use emu198x_mos_via_6522::Via6522;
+use format198x_commodore_c64_tap::{TapParseError, TapSystem, TapVideo, encode_tap, parse_tap};
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
 
@@ -321,6 +338,8 @@ pub struct Vic20State {
     /// The last byte the CPU, or whatever it read, drove onto the data bus.
     /// The bus holds it until something drives it again.
     cpu_bus: u8,
+    /// The tape deck on the cassette port.
+    datasette: Datasette,
 }
 
 /// Fixed motherboard wiring, selected by a concrete board crate.
@@ -380,6 +399,8 @@ impl<B: Board> Vic20Core<B> {
             expansion,
         );
         machine.state.cartridge_rom = self.state.cartridge_rom.clone();
+        // The deck has its own keys, so a reset leaves the tape where it is.
+        machine.state.datasette = self.state.datasette.clone();
         machine
     }
 
@@ -430,6 +451,7 @@ impl<B: Board> Vic20Core<B> {
                 joy_right_low: false,
                 user_port_pb0_input: true,
                 cpu_bus: 0,
+                datasette: Datasette::new(),
             },
             board: std::marker::PhantomData,
         }
@@ -521,6 +543,130 @@ impl<B: Board> Vic20Core<B> {
         (self.state.master_clock - start, completed)
     }
 
+    /// Run one native frame on the serial bus.
+    ///
+    /// `peripherals` runs before every CPU cycle. It gets the user port's CB2
+    /// level, the CPU cycles run so far and the bus, brings anything on the
+    /// bus up to that time, and returns the external PB0 level.
+    pub fn run_native_frame_with_bus<F>(
+        &mut self,
+        bus: &mut IecBus,
+        peripherals: &mut F,
+    ) -> (u64, bool)
+    where
+        F: FnMut(bool, u64, &mut IecBus) -> bool,
+    {
+        let start = self.state.master_clock;
+        self.state.vic.take_frame_complete();
+        let mut completed = false;
+        for _ in 0..200_000 {
+            let pb0 = peripherals(self.user_port_cb2(), self.state.master_clock, bus);
+            self.set_user_port_pb0(pb0);
+            self.state.via1.pa_in = (self.state.via1.pa_in & !0x03) | (bus.cpu_port() >> 6);
+            self.tick_cycle();
+            self.drive_serial_outputs(bus);
+            if self.state.vic.take_frame_complete() {
+                completed = true;
+                break;
+            }
+        }
+        self.state.frame_count += u64::from(completed);
+        (self.state.master_clock - start, completed)
+    }
+
+    /// Put the VIAs' serial outputs on the bus.
+    ///
+    /// Each goes through an inverting open-collector driver, so a pin the VIA
+    /// drives high pulls its line low and an undriven one leaves it alone.
+    fn drive_serial_outputs(&self, bus: &mut IecBus) {
+        let (via1, via2) = (&self.state.via1, &self.state.via2);
+        let atn = via1.ora() & via1.ddra() & 0x80 != 0;
+        let clk = via2.ca2_drive && via2.ca2_out;
+        let data = via2.cb2_drive && via2.cb2_out;
+        bus.write_cpu_port_a(!(u8::from(atn) << 3 | u8::from(clk) << 4 | u8::from(data) << 5));
+    }
+
+    /// Exchange the cassette port's lines with the deck and run it one cycle.
+    fn tick_datasette(&mut self) {
+        let state = &mut self.state;
+        state
+            .datasette
+            .set_motor_on(state.via1.ca2_drive && !state.via1.ca2_out);
+        state
+            .datasette
+            .set_write_line(state.via2.port_b_drive_state() & 0x08 != 0);
+        state.via2.ca1 = !state.datasette.advance_phi2_cycle();
+        if state.datasette.sense_active() {
+            state.via1.pa_in &= !0x40;
+        } else {
+            state.via1.pa_in |= 0x40;
+        }
+    }
+
+    /// Put a TAP image in the deck, at its start.
+    ///
+    /// Tapes marked for the C64 are accepted. TAP files only began to name
+    /// their computer in the format's later revisions, so many VIC-20 tapes
+    /// carry the C64's zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the image is malformed or names another computer.
+    pub fn load_tap_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let image = parse_tap(bytes).map_err(|reason| match reason {
+            TapParseError::UnsupportedVersion { version } => {
+                format!("unsupported TAP version {version}")
+            }
+            other => other.to_string(),
+        })?;
+        if !matches!(image.system, TapSystem::Vic20 | TapSystem::C64) {
+            return Err(format!(
+                "expected a VIC-20 TAP image, found {:?}",
+                image.system
+            ));
+        }
+        self.state.datasette.load_tap(image);
+        Ok(())
+    }
+
+    /// Put a blank tape in the deck for a `SAVE`.
+    /// [`Self::flush_tape_image`] returns what is recorded on it.
+    pub fn insert_blank_writable_tape(&mut self) {
+        let video = if B::PAL {
+            TapVideo::Pal
+        } else {
+            TapVideo::Ntsc
+        };
+        self.state
+            .datasette
+            .insert_blank_writable_tape(TapSystem::Vic20, video);
+    }
+
+    /// The recorded tape as TAP bytes, or `None` without a writable tape.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the recording can't be written as TAP.
+    pub fn flush_tape_image(&self) -> Result<Option<Vec<u8>>, String> {
+        self.state
+            .datasette
+            .recorded_tap_image()
+            .map(encode_tap)
+            .transpose()
+            .map_err(|err| format!("cannot write the recorded tape: {err}"))
+    }
+
+    /// The tape deck.
+    #[must_use]
+    pub fn datasette(&self) -> &Datasette {
+        &self.state.datasette
+    }
+
+    /// The tape deck, for its keys and its tape.
+    pub fn datasette_mut(&mut self) -> &mut Datasette {
+        &mut self.state.datasette
+    }
+
     fn tick_cycle(&mut self) {
         self.state.master_clock += 1;
         // Tick VIC chip with callbacks for screen RAM, colour RAM, char ROM reads.
@@ -580,6 +726,7 @@ impl<B: Board> Vic20Core<B> {
             self.state.via2.pb_in |= 0x80;
         }
 
+        self.tick_datasette();
         self.state.via1.tick();
         self.state.via2.tick();
         // VIA #2 generates the system IRQ (Timer 1 jiffy / keyboard scan);

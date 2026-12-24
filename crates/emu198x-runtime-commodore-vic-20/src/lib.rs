@@ -11,7 +11,8 @@ mod snapshot;
 
 pub use emu198x_common_commodore_vic_20::{Vic20Model, Vic20RamExpansion};
 pub use profiles::{
-    BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model, profile_for, profiles,
+    BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, DRIVE_1541_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model,
+    profile_for, profiles,
 };
 pub use queries::Vic20SessionQueryProvider;
 pub use runtime::Vic20Runtime;

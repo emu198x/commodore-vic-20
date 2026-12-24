@@ -1,5 +1,5 @@
 //! Observations frozen before the board split at 3f29610e0, with states recorded
-//! again for snapshot version 9.
+//! again for snapshot version 10.
 use emu198x_runtime_commodore_vic_20::{Model, Vic20Runtime};
 use emu198x_shell::{
     AudioPacket, AudioSink, FramePacket, FrameSink, HostIo, MachineCore, MachineError,
@@ -27,7 +27,7 @@ impl FrameSink for Frames {
 }
 fn fixture(id: &str, suffix: &str) -> Vec<u8> {
     std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../test-data/commodore/vic-20/split-v9/{id}.{suffix}"
+        "../../test-data/commodore/vic-20/split-v10/{id}.{suffix}"
     )))
     .expect("frozen pre-split observation")
 }

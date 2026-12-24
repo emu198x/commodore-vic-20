@@ -1,12 +1,15 @@
 //! The published dumps of the VIC-20 firmware, by chip, size and SHA-1.
 //!
-//! The names and checksums are those of MAME's ROM sets `vic20` and `vic20p`.
+//! The names and checksums are those of MAME's ROM sets `vic20`, `vic20p` and
+//! `c1541`.
 //! `emu198x-shell` finds a chip by them whatever its file is called, on its own
 //! or in a set's zip.
 
 use emu198x_shell::{DumpPart, KnownFirmware};
 
-use crate::profiles::{BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model};
+use crate::profiles::{
+    BASIC_FIRMWARE_ID, CHAR_FIRMWARE_ID, DRIVE_1541_FIRMWARE_ID, KERNAL_FIRMWARE_ID, Model,
+};
 
 const BASIC: DumpPart = DumpPart::whole(
     "901486-01.ue11",
@@ -30,6 +33,90 @@ const NTSC: &[KnownFirmware] = &[
     ),
     KnownFirmware::new(BASIC_FIRMWARE_ID, &[BASIC]),
     KnownFirmware::new(CHAR_FIRMWARE_ID, &[CHARACTERS]),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-03.u4",
+            0x4000,
+            "d3b78c3dbac55f5199f33f3fe0036439811f7fb3",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-02.ua2",
+            0x4000,
+            "38a7a489c7bbc8661cf63476bf1eb07b38b1c704",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-01.ua2",
+            0x4000,
+            "8e893932de8cce244117fcea4c46b7c39c6a7765",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-05 ae.uab5",
+                0x2000,
+                "f5d60777440829e46dc91285e662ba072acd2d8b",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-03.uab5",
+                0x2000,
+                "03d17bd745066f1ead801c5183ac1d3af7809744",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-02.uab5",
+                0x2000,
+                "91321142e226168b1139c30c83896933f317d000",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-01.uab5",
+                0x2000,
+                "7a1054c6156b51c25410caec0f609efb079d3a77",
+            ),
+        ],
+    ),
 ];
 const PAL: &[KnownFirmware] = &[
     KnownFirmware::new(
@@ -42,6 +129,90 @@ const PAL: &[KnownFirmware] = &[
     ),
     KnownFirmware::new(BASIC_FIRMWARE_ID, &[BASIC]),
     KnownFirmware::new(CHAR_FIRMWARE_ID, &[CHARACTERS]),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-03.u4",
+            0x4000,
+            "d3b78c3dbac55f5199f33f3fe0036439811f7fb3",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-02.ua2",
+            0x4000,
+            "38a7a489c7bbc8661cf63476bf1eb07b38b1c704",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[DumpPart::whole(
+            "251968-01.ua2",
+            0x4000,
+            "8e893932de8cce244117fcea4c46b7c39c6a7765",
+        )],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-05 ae.uab5",
+                0x2000,
+                "f5d60777440829e46dc91285e662ba072acd2d8b",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-03.uab5",
+                0x2000,
+                "03d17bd745066f1ead801c5183ac1d3af7809744",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-02.uab5",
+                0x2000,
+                "91321142e226168b1139c30c83896933f317d000",
+            ),
+        ],
+    ),
+    KnownFirmware::new(
+        DRIVE_1541_FIRMWARE_ID,
+        &[
+            DumpPart::whole(
+                "325302-01.uab4",
+                0x2000,
+                "8e0547430135ba462525c224e76356bd3d430f11",
+            ),
+            DumpPart::whole(
+                "901229-01.uab5",
+                0x2000,
+                "7a1054c6156b51c25410caec0f609efb079d3a77",
+            ),
+        ],
+    ),
 ];
 
 pub(crate) const fn known_firmware(model: Model) -> &'static [KnownFirmware] {
@@ -67,10 +238,10 @@ mod tests {
                 );
                 assert_eq!(
                     entry.image_size(),
-                    if entry.id == CHAR_FIRMWARE_ID {
-                        0x1000
-                    } else {
-                        0x2000
+                    match entry.id {
+                        CHAR_FIRMWARE_ID => 0x1000,
+                        DRIVE_1541_FIRMWARE_ID => 0x4000,
+                        _ => 0x2000,
                     },
                     "{model:?}: {}",
                     entry.id
