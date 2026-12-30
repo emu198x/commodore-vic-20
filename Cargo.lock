@@ -304,9 +304,9 @@ checksum = "c029674898a7bcaede6254a4295e4a026e837493d100c8b254230bbf2f248564"
 
 [[package]]
 name = "emu198x-machine-commodore-1541"
-version = "0.55.0"
+version = "0.55.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34162a3bc131febb0d898042b404a396c8fb305669d82b13382b70a560d1138"
+checksum = "fb70f7b1d276494f84eb0b3cd260070db7b80073307db2ac4b8ec325e2f3ef41"
 dependencies = [
  "emu198x-common-commodore-drive-gcr",
  "emu198x-common-commodore-iec",
@@ -384,9 +384,9 @@ dependencies = [
 
 [[package]]
 name = "emu198x-shell"
-version = "0.45.0"
+version = "0.45.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f838c0895597b474e4da20e6d533036b6dbcca9c7b582e7740f2f4795a86a8b"
+checksum = "533478f5f852c9910923ea36af49b665db3699f8e3f7be62ff4fe585397b75e8"
 dependencies = [
  "cpal",
  "debug198x",
