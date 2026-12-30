@@ -16,6 +16,7 @@ emu198x-common-commodore-iec = "0.53.4"
 emu198x-machine-commodore-1541 = "0.55.0"
 emu198x-mos-vic-i = "0.1.2"
 format198x-commodore-c64-g64 = "0.2.0"
+format198x-commodore-c64-t64 = "0.3.0"
 emu198x-esp-at-modem = "0.53.0"
 emu198x-common-commodore-vic-20 = { path = "../emu198x-common-commodore-vic-20", version = "0.53.6" }
 emu198x-machine-commodore-vic-20-ntsc = { path = "../emu198x-machine-commodore-vic-20-ntsc", version = "0.53.6" }

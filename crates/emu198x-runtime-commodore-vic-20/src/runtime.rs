@@ -25,7 +25,9 @@ use crate::snapshot;
 use crate::{BitBangSerial, EspAtModem, EspAtTcpBridge};
 use emu198x_shell::display::Display;
 use format198x_commodore_c64_g64::G64_SIGNATURE;
+use format198x_commodore_c64_t64::extract_first_program;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 const KERNAL_SIZE: usize = 8 * 1024;
 const BASIC_SIZE: usize = 8 * 1024;
@@ -376,8 +378,10 @@ impl Vic20Runtime {
     ///
     /// # Errors
     ///
-    /// Returns an error when no machine is loaded or the image is too short.
+    /// Returns an error when no machine is loaded, the image is too short, or
+    /// a `.t64` holds no program.
     pub fn autoload_prg(&mut self, bytes: &[u8], sys: bool) -> Result<(), String> {
+        let bytes = &*Self::prg_from(bytes)?;
         let machine = self.machine.as_mut().ok_or("VIC-20 not initialised")?;
         if bytes.len() < 3 {
             return Err("PRG image too short".into());
@@ -408,6 +412,20 @@ impl Vic20Runtime {
         let count = u8::try_from(command.len()).map_err(|_| "launch command too long")?;
         machine.poke(0x00C6, count); // NDX: characters queued
         Ok(())
+    }
+
+    /// The PRG in a program image: the image itself, or the first program in a
+    /// `.t64`. A `.t64` holds programs, not a tape signal, so it goes here and
+    /// not in the tape deck.
+    fn prg_from(bytes: &[u8]) -> Result<Cow<'_, [u8]>, String> {
+        if [&b"C64 tape"[..], b"C64S tape"]
+            .iter()
+            .any(|signature| bytes.starts_with(signature))
+        {
+            let program = extract_first_program(bytes).map_err(|error| error.to_string())?;
+            return Ok(Cow::Owned(program.prg_bytes()));
+        }
+        Ok(Cow::Borrowed(bytes))
     }
 
     /// RAM configuration implied by the three canonical VIC-20 BASIC load
@@ -795,16 +813,18 @@ impl MachineCore for Vic20Runtime {
                     });
                 }
                 MediaKind::Program if slot == "program-1" => {
-                    let expansion = Self::expansion_for_prg(image.bytes, self.ram_expansion)
-                        .map_err(|reason| MachineError::InvalidMedia {
-                            slot: slot.to_owned(),
-                            reason,
-                        })?;
+                    let invalid = |reason| MachineError::InvalidMedia {
+                        slot: slot.to_owned(),
+                        reason,
+                    };
+                    let prg = Self::prg_from(image.bytes).map_err(invalid)?;
+                    let expansion =
+                        Self::expansion_for_prg(&prg, self.ram_expansion).map_err(invalid)?;
                     if expansion != self.ram_expansion {
                         self.ram_expansion = expansion;
                         self.rebuild_machine();
                     }
-                    self.pending_prg = Some(image.bytes.to_vec());
+                    self.pending_prg = Some(prg.into_owned());
                 }
                 MediaKind::Program => {
                     return Err(MachineError::UnknownMediaSlot {
@@ -921,6 +941,7 @@ emu198x_shell::impl_6502_debug_primitives!(Vic20Runtime);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use format198x_commodore_c64_t64::{T64Program, encode};
 
     fn load_program(runtime: &mut Vic20Runtime, bytes: &[u8]) -> Result<(), MachineError> {
         let mut media = MediaSet::new();
@@ -978,6 +999,28 @@ mod tests {
         runtime.set_ram_expansion(Vic20RamExpansion::EXP_24K);
         load_program(&mut runtime, &[0x01, 0x04, 0x00]).expect("valid PRG");
         assert_eq!(runtime.ram_expansion, Vic20RamExpansion::EXP_3K);
+    }
+
+    #[test]
+    fn a_t64_loads_its_first_program() {
+        let program = |name: &str, data: &[u8]| T64Program {
+            name: name.to_owned(),
+            start_address: 0x1201,
+            end_address: 0,
+            data: data.to_vec(),
+        };
+        let image =
+            encode("DEMO", &[program("ONE", &[1, 2, 3]), program("TWO", &[9])]).expect("valid T64");
+        let mut runtime = Vic20Runtime::blank(Model::Vic20Ntsc);
+        load_program(&mut runtime, &image).expect("T64 loads");
+        assert_eq!(runtime.ram_expansion, Vic20RamExpansion::EXP_8K);
+        assert_eq!(
+            runtime.pending_prg.as_deref(),
+            Some(&[0x01, 0x12, 1, 2, 3][..])
+        );
+
+        let error = load_program(&mut runtime, &image[..0x30]).expect_err("cut short");
+        assert!(matches!(error, MachineError::InvalidMedia { .. }));
     }
 
     #[test]

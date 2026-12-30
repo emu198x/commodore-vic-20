@@ -169,7 +169,7 @@ pub fn profile_for(model: Model) -> MachineProfile {
             ),
             MediaSlot::new(
                 "program-1",
-                "Program (.prg)",
+                "Program (.prg, .t64)",
                 MediaKind::Program,
                 false,
                 WritebackPolicy::InMemoryOnly,
