@@ -375,6 +375,7 @@ dependencies = [
  "emu198x-shell",
  "emu198x-test-skip",
  "format198x-commodore-c64-g64",
+ "format198x-commodore-c64-t64",
  "png",
  "postcard",
  "serde",
@@ -449,6 +450,12 @@ name = "format198x-commodore-c64-g64"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41aedbdf7559c9c5c4bc6944646adf49934cbadad56dc45614b50983b3282944"
+
+[[package]]
+name = "format198x-commodore-c64-t64"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "812062e2c8ead67c024690d44b15760a02379227514ee8b7d35eb3129a5c3e8d"
 
 [[package]]
 name = "format198x-commodore-c64-tap"
