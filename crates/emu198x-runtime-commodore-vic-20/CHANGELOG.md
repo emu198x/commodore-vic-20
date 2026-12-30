@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.4](https://github.com/emu198x/commodore-vic-20/compare/emu198x-runtime-commodore-vic-20-v0.54.3...emu198x-runtime-commodore-vic-20-v0.54.4) - 2026-12-30
+
+### Added
+
+- load programs from .t64 files
+
 ## [0.54.3](https://github.com/emu198x/commodore-vic-20/compare/emu198x-runtime-commodore-vic-20-v0.54.2...emu198x-runtime-commodore-vic-20-v0.54.3) - 2026-12-30
 
 ### Performance
