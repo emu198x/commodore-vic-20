@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.6](https://github.com/emu198x/commodore-vic-20/compare/emu198x-common-commodore-vic-20-v0.53.5...emu198x-common-commodore-vic-20-v0.53.6) - 2026-12-30
+
+### Performance
+
+- run the VIC-20 with up to 58% less processor time
+
 ## [0.53.5](https://github.com/emu198x/commodore-vic-20/compare/emu198x-common-commodore-vic-20-v0.53.4...emu198x-common-commodore-vic-20-v0.53.5) - 2026-12-24
 
 ### Added
