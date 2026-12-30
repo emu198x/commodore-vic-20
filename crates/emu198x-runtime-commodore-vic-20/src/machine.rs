@@ -80,6 +80,18 @@ impl Vic20Machine {
     {
         dispatch!(self,m=>m.run_native_frame_with_user_port(exchange))
     }
+    /// The same frame, calling `peripherals` only when its result could be
+    /// seen. See `Vic20Core::run_native_frame_ahead`.
+    pub fn run_native_frame_ahead<F>(
+        &mut self,
+        bus: &mut IecBus,
+        peripherals: &mut F,
+    ) -> (u64, bool)
+    where
+        F: FnMut(u64, &mut IecBus),
+    {
+        dispatch!(self,m=>m.run_native_frame_ahead(bus, peripherals))
+    }
     /// Forward this operation to the active concrete board.
     pub fn run_native_frame_with_bus<F>(
         &mut self,

@@ -667,17 +667,24 @@ impl Vic20Runtime {
             let serial = &mut self.user_port_serial;
             let drive = &mut self.drive8;
             let cpu_hz = cpu_hz(self.model);
-            let (ticks, completed) =
-                machine.run_native_frame_with_bus(&mut self.iec_bus, &mut |cb2, cycles, bus| {
-                    if let Some(drive) = drive {
-                        drive.sync_iec_bus(bus);
-                        // Run the drive through every cycle that ends before
-                        // the computer's next one does.
-                        let ends_by = u128::from(cycles + 1) * u128::from(DRIVE_CPU_HZ);
-                        while u128::from(drive.cycles() + 1) * u128::from(cpu_hz) < ends_by {
-                            drive.tick_with_iec_bus(bus);
-                        }
+            let mut run_drive = |cycles: u64, bus: &mut IecBus| {
+                if let Some(drive) = drive {
+                    drive.sync_iec_bus(bus);
+                    // Run the drive through every cycle that ends before the
+                    // computer's next one does.
+                    let ends_by = u128::from(cycles + 1) * u128::from(DRIVE_CPU_HZ);
+                    while u128::from(drive.cycles() + 1) * u128::from(cpu_hz) < ends_by {
+                        drive.tick_with_iec_bus(bus);
                     }
+                }
+            };
+            // A user-port device hears every cycle. A drive only has to be up
+            // to date when the computer uses the bus.
+            let (ticks, completed) = if bridge.is_none() && modem.is_none() && serial.is_none() {
+                machine.run_native_frame_ahead(&mut self.iec_bus, &mut run_drive)
+            } else {
+                machine.run_native_frame_with_bus(&mut self.iec_bus, &mut |cb2, cycles, bus| {
+                    run_drive(cycles, bus);
                     if let Some(bridge) = bridge {
                         bridge.tick(cb2)
                     } else if let Some(modem) = modem {
@@ -687,7 +694,8 @@ impl Vic20Runtime {
                     } else {
                         true
                     }
-                });
+                })
+            };
             // Drain the VIC's audio for the frame just run before releasing the
             // machine borrow for the framebuffer conversion below.
             let audio = machine.take_vic_audio();

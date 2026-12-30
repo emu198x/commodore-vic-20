@@ -695,3 +695,218 @@ fn the_serial_lines_run_through_inverting_drivers() {
         assert_eq!(bus.cpu_bus(), lines, "PCR ${pcr:02X} port ${port:02X}");
     }
 }
+
+/// Something on the serial bus that listens to every cycle, and answers.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Listener {
+    cycles: u64,
+    heard: u32,
+}
+
+impl Listener {
+    fn run_to(&mut self, cycles: u64, bus: &mut IecBus) {
+        while self.cycles < cycles {
+            self.cycles += 1;
+            self.heard =
+                (self.heard.rotate_left(5) ^ u32::from(bus.cpu_port())).wrapping_mul(0x9E37_79B1);
+            if self.cycles.is_multiple_of(61) {
+                bus.write_drive_port_b(8, (self.heard >> 24) as u8);
+            }
+        }
+    }
+}
+
+/// Random use of the VIC, both VIAs, the memory on show and the memory that is
+/// not, under interrupts whose handlers acknowledge both VIAs.
+fn random_kernal(rng: &mut impl FnMut(u64) -> u64, tape: bool) -> Vec<u8> {
+    let mut code = vec![0xA2, 0xFF, 0x9A, 0xD8]; // LDX #$FF : TXS : CLD
+    fn abs(code: &mut Vec<u8>, opcode: u8, addr: u16) {
+        code.push(opcode);
+        code.extend(addr.to_le_bytes());
+    }
+    // An ordinary display, which the program then disturbs.
+    for (reg, value) in [
+        (0, 12),
+        (1, 38),
+        (2, 0x96),
+        (3, 0x2E),
+        (5, 0xF0),
+        (14, 15),
+        (15, 27),
+    ] {
+        code.extend([0xA9, value]);
+        abs(&mut code, 0x8D, 0x9000 + reg);
+    }
+    if tape {
+        // The motor takes 32,000 cycles to start: count to 40,000 first.
+        code.extend([0xA9, 0xFC]);
+        abs(&mut code, 0x8D, 0x911C);
+        code.extend([0xA0, 32, 0xA2, 0, 0xCA, 0xD0, 0xFD, 0x88, 0xD0, 0xFA]);
+    }
+    let start = 0xE000 + code.len() as u16;
+    while code.len() < 0x1C00 {
+        let value = rng(256) as u8;
+        // A chip, now and then through a mirror or at both VIAs at once.
+        let via = [0x9110, 0x9120, 0x9320, 0x9130, 0x9210, 0x9100][rng(6) as usize];
+        let chip = [0x9000, via, via][rng(3) as usize] + rng(16) as u16;
+        match rng(20) {
+            // Choose keyboard columns and read the rows straight away.
+            14 => {
+                for (value, addr) in [(0xFF, 0x9122), (0, 0x9123), (value, 0x9120)] {
+                    code.extend([0xA9, value]);
+                    abs(&mut code, 0x8D, addr);
+                }
+                abs(&mut code, 0xAD, 0x9121);
+                abs(&mut code, 0x8D, 0x0200 + rng(256) as u16);
+            }
+            // Keep a tape's motor going, and its read line's interrupt on.
+            15 if tape => {
+                for (value, addr) in [(0xFC, 0x911C), (0x82, 0x912E)] {
+                    code.extend([0xA9, value]);
+                    abs(&mut code, 0x8D, addr);
+                }
+            }
+            0..=2 => {
+                // Interrupts from the timers more often than not.
+                let (addr, value) = match rng(5) {
+                    0 => (0x911E + 0x10 * rng(2) as u16, 0x80 | value),
+                    1 => (0x911B + 0x10 * rng(2) as u16, value & 0xC0),
+                    2 => (0x9115 + 0x10 * rng(2) as u16, value & 0x0F),
+                    _ => (chip, value),
+                };
+                code.extend([0xA9, value]);
+                abs(&mut code, 0x8D, addr);
+            }
+            3 | 4 => {
+                abs(&mut code, 0xAD, chip);
+                abs(&mut code, 0x8D, 0x0200 + rng(256) as u16);
+            }
+            5 => abs(&mut code, [0xEE, 0x0E, 0x2C][rng(3) as usize], chip),
+            // An indexed access, which reads the wrong page on the way.
+            6 => {
+                code.extend([0xA2, value]);
+                let page = [0x9000, 0x9100, 0x9080, 0x8FC0][rng(4) as usize];
+                abs(&mut code, [0xBD, 0x9D][rng(2) as usize], page);
+            }
+            7 | 8 | 16..=19 => {
+                code.extend([0xA9, value]);
+                abs(&mut code, 0x8D, 0x1000 + rng(0x1000) as u16);
+            }
+            9 => abs(&mut code, 0xEE, 0x9400 + rng(0x400) as u16),
+            10 => abs(&mut code, 0x8D, 0x0200 + rng(0x200) as u16),
+            11 => code.push([0x58, 0x58, 0x78][rng(3) as usize]), // CLI or SEI
+            _ => code.extend([0xA2, value, 0xCA, 0xD0, 0xFD]),    // wait
+        }
+    }
+    abs(&mut code, 0x4C, start);
+    let mut handler = |code: &mut Vec<u8>, via: u16| {
+        let at = 0xE000 + code.len() as u16;
+        code.push(0x48);
+        abs(code, 0xAD, via + 0x0D);
+        abs(code, 0x8D, via + 0x0D);
+        abs(code, 0xAD, via + rng(16) as u16);
+        abs(code, 0xEE, 0x0300 + (via >> 4 & 1));
+        code.extend([0x68, 0x40]);
+        at
+    };
+    let (irq, nmi) = (handler(&mut code, 0x9120), handler(&mut code, 0x9110));
+    code.resize(0x2000, 0);
+    for (at, vector) in [(0x1FFA, nmi), (0x1FFC, 0xE000), (0x1FFE, irq)] {
+        code[at..at + 2].copy_from_slice(&vector.to_le_bytes());
+    }
+    code
+}
+
+fn check_running_ahead_matches_stepping<B: Board>(seeds: std::ops::Range<u64>) {
+    let (mut irqs, mut nmis, mut calls, mut cycles, mut heard) = (0, 0, 0_u64, 0_u64, 0);
+    let (mut pulses, mut lost) = (0, 0);
+    for seed in seeds {
+        let mut state = 0x0561_0006 * seed;
+        let mut rng = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) % n
+        };
+        let kernal = random_kernal(&mut rng, seed % 3 == 0);
+        let characters: Vec<u8> = (0..0x1000).map(|_| rng(256) as u8).collect();
+        let make = || {
+            let mut vic = Vic20Core::<B>::new(
+                kernal.clone(),
+                vec![0; 0x2000],
+                characters.clone(),
+                Vic20RamExpansion {
+                    exp_3k: seed % 2 == 0,
+                    ..Vic20RamExpansion::NONE
+                },
+            );
+            if seed % 3 == 0 {
+                vic.load_tap_bytes(&tape(TapSystem::Vic20, 4_000, 400))
+                    .expect("VIC-20 tape");
+                vic.datasette_mut().play();
+            }
+            vic
+        };
+        let (mut ahead, mut stepped) = (make(), make());
+        let (mut ahead_bus, mut stepped_bus) = (IecBus::new(), IecBus::new());
+        let (mut ahead_ear, mut stepped_ear) = (Listener::default(), Listener::default());
+        for frame in 0..60 {
+            let key = [Vic20Key::A, Vic20Key::Space, Vic20Key::Return][rng(3) as usize];
+            let (press, stick) = (rng(3), rng(32));
+            for vic in [&mut ahead, &mut stepped] {
+                match press {
+                    0 => vic.press_key(key),
+                    1 => vic.release_all_keys(),
+                    _ => {}
+                }
+                let held = |bit: u64| stick >> bit & 1 != 0;
+                vic.set_joystick(held(0), held(1), held(2), held(3), held(4));
+            }
+            let ran = ahead.run_native_frame_ahead(&mut ahead_bus, &mut |cycles, bus| {
+                calls += 1;
+                ahead_ear.run_to(cycles, bus);
+            });
+            let expected =
+                stepped.run_native_frame_with_bus(&mut stepped_bus, &mut |_, cycles, bus| {
+                    stepped_ear.run_to(cycles, bus);
+                    true
+                });
+            let at = format!("seed {seed}, frame {frame}");
+            assert_eq!(ran, expected, "{at}: length");
+            assert_eq!(ahead_ear, stepped_ear, "{at}: bus");
+            assert_eq!(
+                postcard::to_allocvec(&ahead_bus),
+                postcard::to_allocvec(&stepped_bus),
+                "{at}: bus"
+            );
+            assert!(
+                postcard::to_allocvec(&ahead) == postcard::to_allocvec(&stepped),
+                "{at}: saved state"
+            );
+            cycles += ran.0;
+            let sound = stepped.take_vic_audio();
+            assert_eq!(ahead.take_vic_audio(), sound);
+            heard += sound.windows(2).filter(|pair| pair[0] != pair[1]).count();
+        }
+        // Interrupts too close together can overflow the stack.
+        lost += u32::from(stepped.cpu().regs.pc < 0xE000);
+        irqs += u32::from(stepped.peek(0x0300));
+        nmis += u32::from(stepped.peek(0x0301));
+        pulses += stepped.datasette().pulse_index();
+    }
+    assert!(
+        lost <= 2
+            && irqs > 400
+            && nmis > 400
+            && pulses > 2_000
+            && heard > 10_000
+            && calls * 3 < cycles * 2,
+        "too little: {lost} lost, {irqs} IRQs, {nmis} NMIs, {pulses} pulses, {heard} samples, {calls} of {cycles} cycles"
+    );
+}
+
+#[test]
+fn running_ahead_matches_stepping_every_chip() {
+    check_running_ahead_matches_stepping::<TestPal>(1..13);
+    check_running_ahead_matches_stepping::<TestNtsc>(13..25);
+}
