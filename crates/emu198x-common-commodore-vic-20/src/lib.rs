@@ -562,7 +562,7 @@ impl<B: Board> Vic20Core<B> {
         for _ in 0..200_000 {
             let pb0 = peripherals(self.user_port_cb2(), self.state.master_clock, bus);
             self.set_user_port_pb0(pb0);
-            self.state.via1.pa_in = (self.state.via1.pa_in & !0x03) | (bus.cpu_port() >> 6);
+            self.read_serial_inputs(bus);
             self.tick_cycle();
             self.drive_serial_outputs(bus);
             if self.state.vic.take_frame_complete() {
@@ -572,6 +572,118 @@ impl<B: Board> Vic20Core<B> {
         }
         self.state.frame_count += u64::from(completed);
         (self.state.master_clock - start, completed)
+    }
+
+    /// Run one native frame on the serial bus, with nothing on the user port.
+    ///
+    /// This does what [`run_native_frame_with_bus`] does, but calls
+    /// `peripherals` only when its result could be seen: when the CPU uses a
+    /// chip, and between runs of cycles in which it does not. Each call must
+    /// bring everything on the bus up to the CPU cycles it is given, however
+    /// many have passed. The bus has not changed since the last call.
+    ///
+    /// [`run_native_frame_with_bus`]: Self::run_native_frame_with_bus
+    pub fn run_native_frame_ahead<F>(
+        &mut self,
+        bus: &mut IecBus,
+        peripherals: &mut F,
+    ) -> (u64, bool)
+    where
+        F: FnMut(u64, &mut IecBus),
+    {
+        self.set_user_port_pb0(true);
+        let start = self.state.master_clock;
+        self.state.vic.take_frame_complete();
+        let mut completed = false;
+        // The frame's first cycle puts the VIAs' outputs on the bus, and its
+        // last is the one that completes it. Both are stepped.
+        let mut steps = 1;
+        // A chip can stay busy for good, so ask less often while one is.
+        let mut patience = 1;
+        while !completed && self.state.master_clock - start < 200_000 {
+            peripherals(self.state.master_clock, bus);
+            self.read_serial_inputs(bus);
+            let quiet = if steps == 0 { self.quiet_cycles() } else { 0 };
+            if quiet == 0 {
+                if steps == 0 {
+                    steps = patience;
+                    patience = (patience * 2).min(64);
+                }
+                steps -= 1;
+                self.tick_cycle();
+                completed = self.state.vic.take_frame_complete();
+            } else {
+                patience = 1;
+                self.run_ahead(quiet, bus, peripherals);
+            }
+            self.drive_serial_outputs(bus);
+        }
+        self.state.frame_count += u64::from(completed);
+        (self.state.master_clock - start, completed)
+    }
+
+    /// Run the CPU alone for up to `cycles`, which must all be
+    /// [quiet](Self::quiet_cycles), then bring the other chips up to it.
+    ///
+    /// It stops early at an access to a chip, or a write to memory that is on
+    /// show. The chips catch up first, so they see it in its own cycle.
+    fn run_ahead<F>(&mut self, cycles: u32, bus: &mut IecBus, peripherals: &mut F)
+    where
+        F: FnMut(u64, &mut IecBus),
+    {
+        let displayed = self.state.vic.displayed_blocks();
+        self.state.cpu.irq = self.state.via2.irq;
+        self.state.cpu.nmi = self.state.via1.irq;
+        for ran in 1..=cycles {
+            self.state.master_clock += 1;
+            self.state.cpu.tick();
+            let addr = self.state.cpu.addr;
+            let chips_notice = match addr {
+                0x9000..=0x93FF => true,
+                // The VIC sees the CPU's bottom 8 KiB as its top 8 KiB.
+                0x0000..=0x1FFF => !self.state.cpu.rw && displayed >> (8 + (addr >> 10)) & 1 != 0,
+                0x9400..=0x97FF => !self.state.cpu.rw,
+                _ => false,
+            };
+            if chips_notice {
+                peripherals(self.state.master_clock - 1, bus);
+                self.read_serial_inputs(bus);
+                self.catch_up(ran);
+                self.access_bus();
+                return;
+            }
+            self.access_bus();
+        }
+        self.catch_up(cycles);
+    }
+
+    /// How many of the coming cycles can only count timers, move the raster
+    /// and make sound, if the CPU touches no chip.
+    fn quiet_cycles(&mut self) -> u32 {
+        self.set_input_latches();
+        self.set_datasette_lines();
+        let deck = &self.state.datasette;
+        let motor = self.state.via1.ca2_drive && !self.state.via1.ca2_out;
+        if motor != deck.motor_on() || (motor && deck.sense_active()) {
+            return 0;
+        }
+        // What an idle deck leaves its read line at.
+        self.state.via2.ca1 = true;
+        (self.state.via1.quiet_ticks())
+            .min(self.state.via2.quiet_ticks())
+            .min(self.state.vic.cycles_to_frame_end() - 1)
+    }
+
+    /// Run the chips for the `cycles` the CPU has run ahead of them.
+    fn catch_up(&mut self, cycles: u32) {
+        self.run_vic(cycles);
+        self.state.via1.run(cycles);
+        self.state.via2.run(cycles);
+    }
+
+    /// Put the bus's CLK and DATA levels on VIA #1.
+    fn read_serial_inputs(&mut self, bus: &IecBus) {
+        self.state.via1.pa_in = (self.state.via1.pa_in & !0x03) | (bus.cpu_port() >> 6);
     }
 
     /// Put the VIAs' serial outputs on the bus.
@@ -586,8 +698,8 @@ impl<B: Board> Vic20Core<B> {
         bus.write_cpu_port_a(!(u8::from(atn) << 3 | u8::from(clk) << 4 | u8::from(data) << 5));
     }
 
-    /// Exchange the cassette port's lines with the deck and run it one cycle.
-    fn tick_datasette(&mut self) {
+    /// Exchange the cassette port's lines with the deck.
+    fn set_datasette_lines(&mut self) {
         let state = &mut self.state;
         state
             .datasette
@@ -595,7 +707,6 @@ impl<B: Board> Vic20Core<B> {
         state
             .datasette
             .set_write_line(state.via2.port_b_drive_state() & 0x08 != 0);
-        state.via2.ca1 = !state.datasette.advance_phi2_cycle();
         if state.datasette.sense_active() {
             state.via1.pa_in &= !0x40;
         } else {
@@ -669,14 +780,31 @@ impl<B: Board> Vic20Core<B> {
 
     fn tick_cycle(&mut self) {
         self.state.master_clock += 1;
-        // Tick VIC chip with callbacks for screen RAM, colour RAM, char ROM reads.
+        self.run_vic(1);
+        self.set_input_latches();
+        self.set_datasette_lines();
+        self.state.via2.ca1 = !self.state.datasette.advance_phi2_cycle();
+        self.state.via1.tick();
+        self.state.via2.tick();
+        // VIA #2 generates the system IRQ (Timer 1 jiffy / keyboard scan);
+        // VIA #1 generates the NMI (RESTORE key / RS-232).
+        self.state.cpu.irq = self.state.via2.irq;
+        self.state.cpu.nmi = self.state.via1.irq;
+
+        self.state.cpu.tick();
+        self.access_bus();
+    }
+
+    /// Run the VIC with the memory it can see.
+    fn run_vic(&mut self, cycles: u32) {
         let ram_low = &self.state.ram_low;
         let ram_exp_low = &self.state.ram_exp_low;
         let ram_main = &self.state.ram_main;
         let has_exp_low = self.state.expansion.exp_3k;
         let colour_ram = &self.state.colour_ram;
         let char_rom = &self.state.char_rom;
-        self.state.vic.tick(
+        self.state.vic.run(
+            cycles,
             |addr| {
                 read_vic_memory(
                     addr,
@@ -701,7 +829,10 @@ impl<B: Board> Vic20Core<B> {
                 )
             },
         );
+    }
 
+    /// Put the keyboard, joystick and user port levels on the VIAs.
+    fn set_input_latches(&mut self) {
         // Refresh the keyboard row input: VIA #2 port B drives the
         // column-select pattern (active low); the matrix returns the row
         // lines for the selected columns, which the KERNAL reads on PA.
@@ -725,16 +856,10 @@ impl<B: Board> Vic20Core<B> {
         } else {
             self.state.via2.pb_in |= 0x80;
         }
+    }
 
-        self.tick_datasette();
-        self.state.via1.tick();
-        self.state.via2.tick();
-        // VIA #2 generates the system IRQ (Timer 1 jiffy / keyboard scan);
-        // VIA #1 generates the NMI (RESTORE key / RS-232).
-        self.state.cpu.irq = self.state.via2.irq;
-        self.state.cpu.nmi = self.state.via1.irq;
-
-        self.state.cpu.tick();
+    /// Carry out the CPU's read or write of this cycle.
+    fn access_bus(&mut self) {
         if self.state.cpu.rw {
             let addr = self.state.cpu.addr;
             // VIA register reads have side effects (reading Timer 1 clears
